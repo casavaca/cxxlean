@@ -38,7 +38,7 @@ struct LevelNode {
 
 // --- Expressions -----------------------------------------------------------
 
-enum class ExprKind : uint8_t { BVar, Sort, Const, App, Lam, Pi, Let, NatLit, StrLit, Proj, MData };
+enum class ExprKind : uint8_t { BVar, Sort, Const, App, Lam, Pi, Let, NatLit, StrLit, Proj, MData, FVar };
 
 enum class BinderInfo : uint8_t { Default, Implicit, StrictImplicit, InstImplicit };
 
@@ -56,6 +56,7 @@ struct ExprNode {
   // StrLit: a = index into `strings`
   // Proj:   a = structure name, b = field index, c = structure value
   // MData:  a = the wrapped expression (the metadata itself is dropped)
+  // FVar:   a = id in the local context (never in the export; the checker makes them)
 };
 
 // --- Declarations ----------------------------------------------------------

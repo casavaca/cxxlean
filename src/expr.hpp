@@ -1,0 +1,85 @@
+// Building and rewriting expressions.
+//
+// Lean terms use two kinds of variables:
+//
+//   * A bound variable (BVar) is a de Bruijn index: `bvar i` points at the
+//     binder i levels further out. In `fun x => fun y => x`, the body `x` is
+//     `bvar 1`. Indices make alpha-equivalent terms identical.
+//   * A free variable (FVar) stands for a variable that is in scope but has
+//     no binder in the term itself. It has an entry in the local context with
+//     its name and type.
+//
+// The checker never looks inside a binder while its variable is still a
+// BVar. To go under `fun x : A => b`, it makes a fresh FVar `x : A` and
+// replaces the bvar in `b` with it ("instantiate"). To build a binder again,
+// it replaces the FVar with a bvar ("abstract"). This is the "locally
+// nameless" representation, the one the official Lean kernel uses.
+#pragma once
+
+#include <vector>
+
+#include "export.hpp"
+
+namespace cxxlean {
+
+// One variable in scope: what the checker knows about an FVar.
+struct Local {
+  Idx name = kNone;   // for messages only
+  Idx type = kNone;
+  Idx value = kNone;  // set for `let` variables, kNone otherwise
+};
+
+class Exprs {
+ public:
+  // The checker appends its own nodes to the export's expression table, so
+  // that export ids and new nodes live side by side.
+  explicit Exprs(Export& ex) : ex_(ex) {}
+
+  const ExprNode& operator[](Idx e) const { return ex_.exprs[e]; }
+  ExprKind kind(Idx e) const { return ex_.exprs[e].kind; }
+
+  // --- making nodes --------------------------------------------------------
+  Idx bvar(uint32_t i);
+  Idx fvar(Idx id);
+  Idx sort(Idx level);
+  Idx app(Idx f, Idx arg);
+  Idx binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
+
+  // --- the local context ---------------------------------------------------
+  // Adds a variable and returns the FVar node that refers to it.
+  Idx push_local(Idx name, Idx type, Idx value = kNone);
+  const Local& local(Idx fvar_node) const { return locals_[ex_.exprs[fvar_node].a]; }
+
+  // --- variables -----------------------------------------------------------
+  // 1 + the largest index of a bvar that is not bound inside `e`; 0 if `e`
+  // has no loose bvars ("closed"). A loose bvar in `fun x => bvar 1` is the
+  // `bvar 1`: the lambda binds only bvar 0.
+  uint32_t loose_bvar_range(Idx e);
+  bool has_fvar(Idx e);
+
+  // `body` with its loose `bvar 0` replaced by `value`, and every other loose
+  // bvar lowered by one, because one binder above them is gone.
+  // `value` must be closed, which it is in the checker: it is an FVar or a
+  // term built from FVars.
+  Idx instantiate(Idx body, Idx value);
+
+  // The inverse: `e` with the FVar `fvar_node` replaced by `bvar 0`, ready to
+  // become the body of a new binder. `e` must be closed.
+  Idx abstract(Idx e, Idx fvar_node);
+
+ private:
+  Idx push(const ExprNode& n);
+  // A per-node cache that grows with the expression table.
+  template <class T>
+  static T& slot(std::vector<T>& v, Idx e, T dflt) {
+    if (e >= v.size()) v.resize(e + 1, dflt);
+    return v[e];
+  }
+
+  Export& ex_;
+  std::vector<Local> locals_;
+  std::vector<uint32_t> loose_range_;  // UINT32_MAX = not computed yet
+  std::vector<uint8_t> has_fvar_;      // 2 = not computed yet
+};
+
+}  // namespace cxxlean

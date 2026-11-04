@@ -16,4 +16,9 @@ add_executable(cxxlean
   src/main.cpp
   src/json.cpp
   src/export.cpp
+  src/expr.cpp
 )
+
+add_executable(expr_test tests/expr_test.cpp src/expr.cpp)
+enable_testing()
+add_test(NAME expr_test COMMAND expr_test)

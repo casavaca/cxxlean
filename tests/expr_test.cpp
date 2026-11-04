@@ -1,0 +1,74 @@
+// Unit tests for instantiate / abstract.
+#include <cstdio>
+#include <cstdlib>
+
+#include "../src/expr.hpp"
+
+using namespace cxxlean;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char* what) {
+  if (!ok) {
+    std::printf("FAIL: %s\n", what);
+    ++failures;
+  }
+}
+
+// Structural equality, for the tests only.
+bool same(const Exprs& x, Idx a, Idx b) {
+  if (a == b) return true;
+  const ExprNode &m = x[a], &n = x[b];
+  if (m.kind != n.kind) return false;
+  switch (m.kind) {
+    case ExprKind::BVar:
+    case ExprKind::FVar:
+    case ExprKind::Sort: return m.a == n.a;
+    case ExprKind::App: return same(x, m.a, n.a) && same(x, m.b, n.b);
+    case ExprKind::Lam:
+    case ExprKind::Pi: return same(x, m.b, n.b) && same(x, m.c, n.c);
+    default: return false;
+  }
+}
+
+}  // namespace
+
+int main() {
+  Export ex;
+  ex.names.push_back(NameNode{});
+  ex.levels.push_back(LevelNode{});
+  Exprs x(ex);
+  const Idx prop = x.sort(0);
+  const Idx anon = 0;
+
+  // fun y : Prop => bvar 1   (bvar 1 is a variable bound outside)
+  const Idx body = x.binder(ExprKind::Lam, anon, prop, x.bvar(1), BinderInfo::Default);
+  check(x.loose_bvar_range(body) == 1, "range of fun y => bvar 1 is 1");
+  check(x.loose_bvar_range(x.binder(ExprKind::Lam, anon, prop, x.bvar(0), BinderInfo::Default)) == 0,
+        "fun y => y is closed");
+
+  const Idx a = x.push_local(anon, prop);
+  const Idx opened = x.instantiate(body, a);
+  check(same(x, opened, x.binder(ExprKind::Lam, anon, prop, a, BinderInfo::Default)),
+        "instantiate replaces the outer bvar with the fvar");
+  check(x.loose_bvar_range(opened) == 0 && x.has_fvar(opened), "opened term is closed and has the fvar");
+  check(same(x, x.abstract(opened, a), body), "abstract undoes instantiate");
+
+  check(same(x, x.instantiate(x.bvar(0), a), a), "bvar 0 becomes the value");
+  check(same(x, x.instantiate(x.bvar(2), a), x.bvar(1)), "bvar 2 is lowered to bvar 1");
+
+  // Sharing: a term of size 2^40 as a tree, 41 nodes as a DAG.
+  Idx big = a;
+  for (int i = 0; i < 40; ++i) big = x.app(big, big);
+  size_t before = ex.exprs.size();
+  Idx lam = x.abstract(big, a);
+  check(x.loose_bvar_range(lam) == 1, "abstracted DAG has bvar 0 loose");
+  x.instantiate(lam, a);
+  check(ex.exprs.size() - before < 100, "a shared term is rewritten once per distinct node");
+
+  if (failures) return EXIT_FAILURE;
+  std::printf("expr_test: all passed\n");
+  return EXIT_SUCCESS;
+}

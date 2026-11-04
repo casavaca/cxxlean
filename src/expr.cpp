@@ -1,0 +1,143 @@
+#include "expr.hpp"
+
+#include <algorithm>
+#include <functional>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace cxxlean {
+
+Idx Exprs::push(const ExprNode& n) {
+  ex_.exprs.push_back(n);
+  return static_cast<Idx>(ex_.exprs.size() - 1);
+}
+
+Idx Exprs::bvar(uint32_t i) { return push({ExprKind::BVar, BinderInfo::Default, i}); }
+Idx Exprs::fvar(Idx id) { return push({ExprKind::FVar, BinderInfo::Default, id}); }
+Idx Exprs::sort(Idx level) { return push({ExprKind::Sort, BinderInfo::Default, level}); }
+Idx Exprs::app(Idx f, Idx arg) { return push({ExprKind::App, BinderInfo::Default, f, arg}); }
+
+Idx Exprs::binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi) {
+  return push({kind, bi, name, type, body});
+}
+
+Idx Exprs::push_local(Idx name, Idx type, Idx value) {
+  locals_.push_back(Local{name, type, value});
+  return fvar(static_cast<Idx>(locals_.size() - 1));
+}
+
+uint32_t Exprs::loose_bvar_range(Idx e) {
+  if (uint32_t r = slot(loose_range_, e, UINT32_MAX); r != UINT32_MAX) return r;
+  const ExprNode n = ex_.exprs[e];
+  // Under a binder, bvar 0 is bound, so the body's range counts one less.
+  auto under = [](uint32_t r) { return r > 0 ? r - 1 : 0; };
+  uint32_t r = 0;
+  switch (n.kind) {
+    case ExprKind::BVar: r = n.a + 1; break;
+    case ExprKind::App: r = std::max(loose_bvar_range(n.a), loose_bvar_range(n.b)); break;
+    case ExprKind::Lam:
+    case ExprKind::Pi: r = std::max(loose_bvar_range(n.b), under(loose_bvar_range(n.c))); break;
+    case ExprKind::Let:
+      r = std::max({loose_bvar_range(n.b), loose_bvar_range(n.c), under(loose_bvar_range(n.d))});
+      break;
+    case ExprKind::Proj: r = loose_bvar_range(n.c); break;
+    case ExprKind::MData: r = loose_bvar_range(n.a); break;
+    default: r = 0;  // Sort, Const, literals, FVar
+  }
+  return slot(loose_range_, e, UINT32_MAX) = r;
+}
+
+bool Exprs::has_fvar(Idx e) {
+  if (uint8_t h = slot(has_fvar_, e, uint8_t{2}); h != 2) return h;
+  const ExprNode n = ex_.exprs[e];
+  bool h = false;
+  switch (n.kind) {
+    case ExprKind::FVar: h = true; break;
+    case ExprKind::App: h = has_fvar(n.a) || has_fvar(n.b); break;
+    case ExprKind::Lam:
+    case ExprKind::Pi: h = has_fvar(n.b) || has_fvar(n.c); break;
+    case ExprKind::Let: h = has_fvar(n.b) || has_fvar(n.c) || has_fvar(n.d); break;
+    case ExprKind::Proj: h = has_fvar(n.c); break;
+    case ExprKind::MData: h = has_fvar(n.a); break;
+    default: h = false;
+  }
+  slot(has_fvar_, e, uint8_t{2}) = h;
+  return h;
+}
+
+// Both rewrites below walk the term once, keeping track of `depth`, the
+// number of binders between the root and the current node. They remember
+// what they did for each (node, depth), because terms share subterms: a
+// proof can mention the same subterm a million times, and walking it a
+// million times would be hopeless.
+
+Idx Exprs::instantiate(Idx body, Idx value) {
+  std::unordered_map<uint64_t, Idx> done;
+  std::function<Idx(Idx, uint32_t)> go = [&](Idx e, uint32_t depth) -> Idx {
+    // No bvar in `e` reaches past `depth` binders: nothing to replace.
+    if (loose_bvar_range(e) <= depth) return e;
+    uint64_t key = (uint64_t{e} << 32) | depth;
+    if (auto it = done.find(key); it != done.end()) return it->second;
+    ExprNode n = ex_.exprs[e];
+    Idx r;
+    switch (n.kind) {
+      case ExprKind::BVar:
+        // `bvar depth` is the variable being replaced. A larger index points
+        // past it, at a binder that is now one closer.
+        r = n.a == depth ? value : bvar(n.a - 1);
+        break;
+      case ExprKind::App: r = app(go(n.a, depth), go(n.b, depth)); break;
+      case ExprKind::Lam:
+      case ExprKind::Pi: r = binder(n.kind, n.a, go(n.b, depth), go(n.c, depth + 1), n.bi); break;
+      case ExprKind::Let:
+        n.b = go(n.b, depth);
+        n.c = go(n.c, depth);
+        n.d = go(n.d, depth + 1);
+        r = push(n);
+        break;
+      case ExprKind::Proj:
+        n.c = go(n.c, depth);
+        r = push(n);
+        break;
+      case ExprKind::MData: r = go(n.a, depth); break;
+      default: throw std::logic_error("instantiate: node without loose bvars");
+    }
+    return done[key] = r;
+  };
+  return go(body, 0);
+}
+
+Idx Exprs::abstract(Idx e, Idx fvar_node) {
+  const Idx id = ex_.exprs[fvar_node].a;
+  std::unordered_map<uint64_t, Idx> done;
+  std::function<Idx(Idx, uint32_t)> go = [&](Idx e, uint32_t depth) -> Idx {
+    if (!has_fvar(e)) return e;
+    uint64_t key = (uint64_t{e} << 32) | depth;
+    if (auto it = done.find(key); it != done.end()) return it->second;
+    ExprNode n = ex_.exprs[e];
+    Idx r;
+    switch (n.kind) {
+      // Under `depth` binders, the new binder is `bvar depth`.
+      case ExprKind::FVar: r = n.a == id ? bvar(depth) : e; break;
+      case ExprKind::App: r = app(go(n.a, depth), go(n.b, depth)); break;
+      case ExprKind::Lam:
+      case ExprKind::Pi: r = binder(n.kind, n.a, go(n.b, depth), go(n.c, depth + 1), n.bi); break;
+      case ExprKind::Let:
+        n.b = go(n.b, depth);
+        n.c = go(n.c, depth);
+        n.d = go(n.d, depth + 1);
+        r = push(n);
+        break;
+      case ExprKind::Proj:
+        n.c = go(n.c, depth);
+        r = push(n);
+        break;
+      case ExprKind::MData: r = go(n.a, depth); break;
+      default: r = e;
+    }
+    return done[key] = r;
+  };
+  return go(e, 0);
+}
+
+}  // namespace cxxlean
