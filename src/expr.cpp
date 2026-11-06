@@ -15,6 +15,12 @@ Idx Exprs::push(const ExprNode& n) {
 Idx Exprs::bvar(uint32_t i) { return push({ExprKind::BVar, BinderInfo::Default, i}); }
 Idx Exprs::fvar(Idx id) { return push({ExprKind::FVar, BinderInfo::Default, id}); }
 Idx Exprs::sort(Idx level) { return push({ExprKind::Sort, BinderInfo::Default, level}); }
+Idx Exprs::constant(Idx name, const std::vector<Idx>& levels) {
+  const Idx first = static_cast<Idx>(ex_.level_lists.size());
+  ex_.level_lists.insert(ex_.level_lists.end(), levels.begin(), levels.end());
+  return push({ExprKind::Const, BinderInfo::Default, name, first, static_cast<Idx>(levels.size())});
+}
+
 Idx Exprs::app(Idx f, Idx arg) { return push({ExprKind::App, BinderInfo::Default, f, arg}); }
 
 Idx Exprs::binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi) {
@@ -138,6 +144,66 @@ Idx Exprs::abstract(Idx e, Idx fvar_node) {
     return done[key] = r;
   };
   return go(e, 0);
+}
+
+Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vector<Idx>& us,
+                               Levels& lv) {
+  if (ps.empty()) return e;
+  // Universe parameters are not bound by binders, so there is no depth here,
+  // and a node maps to the same result wherever it occurs.
+  std::unordered_map<Idx, Idx> done;
+  std::function<Idx(Idx)> go = [&](Idx e) -> Idx {
+    if (auto it = done.find(e); it != done.end()) return it->second;
+    ExprNode n = ex_.exprs[e];
+    Idx r = e;  // a node is copied only when something under it changed
+    switch (n.kind) {
+      case ExprKind::Sort:
+        if (Idx l = lv.instantiate(n.a, ps, us); l != n.a) r = sort(l);
+        break;
+      case ExprKind::Const: {
+        std::vector<Idx> levels(ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c);
+        bool changed = false;
+        for (Idx& l : levels) {
+          Idx m = lv.instantiate(l, ps, us);
+          changed |= m != l;
+          l = m;
+        }
+        if (changed) r = constant(n.a, levels);
+        break;
+      }
+      case ExprKind::App: {
+        Idx f = go(n.a), a = go(n.b);
+        if (f != n.a || a != n.b) r = app(f, a);
+        break;
+      }
+      case ExprKind::Lam:
+      case ExprKind::Pi: {
+        Idx t = go(n.b), b = go(n.c);
+        if (t != n.b || b != n.c) r = binder(n.kind, n.a, t, b, n.bi);
+        break;
+      }
+      case ExprKind::Let: {
+        Idx t = go(n.b), v = go(n.c), b = go(n.d);
+        if (t != n.b || v != n.c || b != n.d) {
+          n.b = t;
+          n.c = v;
+          n.d = b;
+          r = push(n);
+        }
+        break;
+      }
+      case ExprKind::Proj:
+        if (Idx s = go(n.c); s != n.c) {
+          n.c = s;
+          r = push(n);
+        }
+        break;
+      case ExprKind::MData: r = go(n.a); break;
+      default: break;  // BVar, FVar, literals: no levels inside
+    }
+    return done[e] = r;
+  };
+  return go(e);
 }
 
 }  // namespace cxxlean

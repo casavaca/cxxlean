@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "export.hpp"
+#include "level.hpp"
 
 namespace cxxlean {
 
@@ -42,6 +43,7 @@ class Exprs {
   Idx bvar(uint32_t i);
   Idx fvar(Idx id);
   Idx sort(Idx level);
+  Idx constant(Idx name, const std::vector<Idx>& levels);
   Idx app(Idx f, Idx arg);
   Idx binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
 
@@ -66,6 +68,12 @@ class Exprs {
   // The inverse: `e` with the FVar `fvar_node` replaced by `bvar 0`, ready to
   // become the body of a new binder. `e` must be closed.
   Idx abstract(Idx e, Idx fvar_node);
+
+  // --- universe parameters -------------------------------------------------
+  // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every
+  // Sort and every Const inside it. This is what using `List.{0}` does to the
+  // type of `List.{u}`.
+  Idx instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vector<Idx>& us, Levels& lv);
 
  private:
   Idx push(const ExprNode& n);

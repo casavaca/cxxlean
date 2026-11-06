@@ -12,13 +12,21 @@ endif()
 
 add_compile_options(-Wall -Wextra -Wpedantic)
 
-add_executable(cxxlean
-  src/main.cpp
+add_library(cxxlean_core STATIC
   src/json.cpp
   src/export.cpp
+  src/level.cpp
   src/expr.cpp
+  src/typecheck.cpp
 )
 
-add_executable(expr_test tests/expr_test.cpp src/expr.cpp)
+add_executable(cxxlean src/main.cpp)
+target_link_libraries(cxxlean cxxlean_core)
+
+add_executable(expr_test tests/expr_test.cpp)
+target_link_libraries(expr_test cxxlean_core)
+add_executable(typecheck_test tests/typecheck_test.cpp)
+target_link_libraries(typecheck_test cxxlean_core)
 enable_testing()
 add_test(NAME expr_test COMMAND expr_test)
+add_test(NAME typecheck_test COMMAND typecheck_test)
