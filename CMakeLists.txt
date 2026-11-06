@@ -23,6 +23,9 @@ add_library(cxxlean_core STATIC
 add_executable(cxxlean src/main.cpp)
 target_link_libraries(cxxlean cxxlean_core)
 
+add_executable(infer_smoke tools/infer_smoke.cpp)
+target_link_libraries(infer_smoke cxxlean_core)
+
 add_executable(expr_test tests/expr_test.cpp)
 target_link_libraries(expr_test cxxlean_core)
 add_executable(typecheck_test tests/typecheck_test.cpp)
