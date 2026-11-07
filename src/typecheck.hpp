@@ -43,6 +43,10 @@ class TypeChecker {
   // The type of `e`, which must be closed (free variables are fine).
   Idx infer(Idx e);
 
+  // `e` computed at its head until no rule applies (weak head normal form).
+  // See whnf.cpp.
+  Idx whnf(Idx e);
+
   Exprs& exprs() { return x_; }
   Levels& levels() { return lv_; }
 
@@ -52,12 +56,16 @@ class TypeChecker {
   Idx infer_lambda(Idx e);
   Idx infer_pi(Idx e);
 
-  // The level `u` of a type known to be `Sort u`, and the Pi node of a type
-  // known to be a function type. Both are the official kernel's names. Once
-  // whnf exists, they will reduce `t` first; until then `t` must already
-  // have that shape.
+  // The level `u` of a type that must be a Sort, and the Pi node of a type
+  // that must be a function type. Both are the official kernel's names. `t`
+  // may only reduce to that shape, as `T` does after `def T := Type`, so
+  // they put `t` in whnf first.
   Idx ensure_sort(Idx t);
   Idx ensure_pi(Idx t);
+
+  // whnf.cpp
+  Idx whnf_core(Idx e);
+  Idx unfold_definition(Idx e);
 
   Export& ex_;
   Levels lv_;
@@ -65,6 +73,8 @@ class TypeChecker {
   // A node always has the same type, so each one is inferred once. This holds
   // with free variables too: an FVar's type never changes after it is made.
   std::unordered_map<Idx, Idx> infer_cache_;
+  // Likewise a node always has the same whnf.
+  std::unordered_map<Idx, Idx> whnf_cache_;
 };
 
 }  // namespace cxxlean

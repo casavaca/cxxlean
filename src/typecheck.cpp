@@ -31,8 +31,7 @@ Idx TypeChecker::infer_const(Idx e) {
   if (d.lparams.size() != n.c)
     throw KernelError(ex_.name_to_string(n.a) + " expects " + std::to_string(d.lparams.size()) +
                       " universe levels, got " + std::to_string(n.c));
-  const std::vector<Idx> us(ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c);
-  return x_.instantiate_lparams(d.type, d.lparams, us, lv_);
+  return x_.instantiate_lparams(d.type, d.lparams, x_.const_levels(e), lv_);
 }
 
 Idx TypeChecker::infer_app(Idx e) {
@@ -61,13 +60,17 @@ Idx TypeChecker::infer_pi(Idx e) {
 }
 
 Idx TypeChecker::ensure_sort(Idx t) {
-  if (x_.kind(t) == ExprKind::Sort) return x_[t].a;
-  throw NotImplemented("ensure_sort: the type is not literally a Sort, and whnf is not written yet");
+  if (x_.kind(t) == ExprKind::Sort) return x_[t].a;  // the common case, no work
+  const Idx r = whnf(t);
+  if (x_.kind(r) == ExprKind::Sort) return x_[r].a;
+  throw KernelError("type expected");
 }
 
 Idx TypeChecker::ensure_pi(Idx t) {
   if (x_.kind(t) == ExprKind::Pi) return t;
-  throw NotImplemented("ensure_pi: the type is not literally a Pi, and whnf is not written yet");
+  const Idx r = whnf(t);
+  if (x_.kind(r) == ExprKind::Pi) return r;
+  throw KernelError("function expected");
 }
 
 }  // namespace cxxlean

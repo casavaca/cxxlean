@@ -18,6 +18,7 @@ add_library(cxxlean_core STATIC
   src/level.cpp
   src/expr.cpp
   src/typecheck.cpp
+  src/whnf.cpp
 )
 
 add_executable(cxxlean src/main.cpp)

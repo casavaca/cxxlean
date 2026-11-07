@@ -9,13 +9,14 @@ Status: the checker does not give verdicts yet, so every well-formed input is de
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Read the ndjson export into flat tables; ids defined before use, no duplicate names | done |
-| M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | infer done, in `infer_only` mode (no checks yet); whnf next |
+| M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | infer done, in `infer_only` mode (no checks yet); whnf has beta and delta; definitional equality next |
 | M2 | Inductive types (generate the recursor and compare), Quot | |
 | M3 | Nat / String literals, nested inductives | |
 | M4 | Speed and memory | |
 
-Plan for the rest of M1: whnf, then definitional equality (which brings in
-level comparison), then turning on the checks inside infer.
+Plan for the rest of M1: definitional equality (which brings in level
+comparison), then turning on the checks inside infer. The other whnf rules
+(zeta, projections, iota) come with let, structures and inductives.
 
 ## Build and run
 

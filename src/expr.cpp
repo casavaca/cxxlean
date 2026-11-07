@@ -161,7 +161,7 @@ Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vec
         if (Idx l = lv.instantiate(n.a, ps, us); l != n.a) r = sort(l);
         break;
       case ExprKind::Const: {
-        std::vector<Idx> levels(ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c);
+        std::vector<Idx> levels = const_levels(e);
         bool changed = false;
         for (Idx& l : levels) {
           Idx m = lv.instantiate(l, ps, us);

@@ -1,4 +1,4 @@
-// Unit tests for infer (infer_only mode).
+// Unit tests for infer (infer_only mode) and whnf.
 #include <cstdio>
 #include <cstdlib>
 
@@ -45,11 +45,11 @@ bool same(const Export& ex, Idx a, Idx b) {
   }
 }
 
-template <class F>
-bool throws_kernel_error(F f) {
+template <class E, class F>
+bool throws(F f) {
   try {
     f();
-  } catch (const KernelError&) {
+  } catch (const E&) {
     return true;
   }
   return false;
@@ -106,10 +106,63 @@ int main() {
   ex.decl_by_name[id_name] = 0;
   check(same(ex, tc.infer(x.constant(id_name, {Levels::zero()})), pi(prop, prop)),
         "Id.{0} : Prop → Prop");
-  check(throws_kernel_error([&] { tc.infer(x.constant(id_name, {})); }), "Id with no levels is rejected");
-  check(throws_kernel_error([&] { tc.infer(x.constant(u_name, {})); }), "an unknown constant is rejected");
+  check(throws<KernelError>([&] { tc.infer(x.constant(id_name, {})); }), "Id with no levels is rejected");
+  check(throws<KernelError>([&] { tc.infer(x.constant(u_name, {})); }), "an unknown constant is rejected");
 
-  check(throws_kernel_error([&] { tc.infer(x.bvar(0)); }), "a loose bvar is rejected");
+  check(throws<KernelError>([&] { tc.infer(x.bvar(0)); }), "a loose bvar is rejected");
+
+  // --- whnf ----------------------------------------------------------------
+  auto add_decl = [&](const char* s, DeclKind kind, std::vector<Idx> lparams, Idx type, Idx value) {
+    ex.strings.push_back(s);
+    ex.names.push_back(NameNode{NameKind::Str, 0, ex.strings.size() - 1});
+    const Idx name = static_cast<Idx>(ex.names.size() - 1);
+    Decl d;
+    d.kind = kind;
+    d.name = name;
+    d.lparams = std::move(lparams);
+    d.type = type;
+    d.value = value;
+    ex.decl_by_name[name] = static_cast<uint32_t>(ex.decls.size());
+    ex.decls.push_back(d);
+    return name;
+  };
+
+  // beta
+  check(same(ex, tc.whnf(x.app(lam(prop, x.bvar(0)), p)), p), "beta: (fun A => A) P  ⇒  P");
+  const Idx h = x.push_local(anon, p);  // h : P
+  check(same(ex, tc.whnf(x.app(x.app(id_fun, p), h)), h), "beta twice: (fun A a => a) P h  ⇒  h");
+
+  // delta: def T : Type := Prop
+  const Idx T = x.constant(add_decl("T", DeclKind::Def, {}, type, prop), {});
+  check(same(ex, tc.whnf(T), prop), "delta: T  ⇒  Prop");
+
+  // delta with a universe parameter: def Ty.{u} : Sort (u+1) := Sort u
+  const Idx ty_name = add_decl("Ty", DeclKind::Def, {u_name}, x.sort(lv.succ(u)), x.sort(u));
+  check(same(ex, tc.whnf(x.constant(ty_name, {Levels::zero()})), prop), "delta: Ty.{0}  ⇒  Prop");
+
+  // delta, then beta: def K : Prop → Prop := fun A => A
+  const Idx K = x.constant(add_decl("K", DeclKind::Def, {}, pi(prop, prop), lam(prop, x.bvar(0))), {});
+  check(same(ex, tc.whnf(x.app(K, p)), p), "delta then beta: K P  ⇒  P");
+
+  // opaque keeps its value hidden
+  const Idx O = x.constant(add_decl("O", DeclKind::Opaque, {}, type, prop), {});
+  check(tc.whnf(O) == O, "opaque does not unfold");
+
+  // A recursor applied to arguments may need iota, which is not written yet.
+  const Idx R = x.constant(add_decl("R", DeclKind::Rec, {}, pi(prop, prop), kNone), {});
+  check(throws<NotImplemented>([&] { tc.whnf(x.app(R, p)); }), "a stuck recursor declines");
+
+  // ensure_sort sees through T: with a : T, the Pi (_ : a) → a is a Sort.
+  const Idx a = x.push_local(anon, T);
+  check(x.kind(tc.infer(pi(a, a))) == ExprKind::Sort, "ensure_sort reduces T to Prop");
+
+  // ensure_pi sees through F: def F : Type := Prop → Prop, and g : F.
+  const Idx F = x.constant(add_decl("F", DeclKind::Def, {}, type, pi(prop, prop)), {});
+  const Idx g = x.push_local(anon, F);
+  check(same(ex, tc.infer(x.app(g, p)), prop), "ensure_pi reduces F to Prop → Prop, so g P : Prop");
+
+  // P : Prop is not a function, even after whnf.
+  check(throws<KernelError>([&] { tc.infer(x.app(p, p)); }), "applying a non-function is rejected");
 
   if (failures) return EXIT_FAILURE;
   std::printf("typecheck_test: all passed\n");

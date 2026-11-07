@@ -38,6 +38,11 @@ class Exprs {
 
   const ExprNode& operator[](Idx e) const { return ex_.exprs[e]; }
   ExprKind kind(Idx e) const { return ex_.exprs[e].kind; }
+  // The universe arguments of a Const node: `[0, 1]` for `Prod.{0, 1}`.
+  std::vector<Idx> const_levels(Idx e) const {
+    const ExprNode& n = ex_.exprs[e];
+    return {ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c};
+  }
 
   // --- making nodes --------------------------------------------------------
   Idx bvar(uint32_t i);
