@@ -36,6 +36,7 @@ class Levels {
   Idx max(Idx l, Idx r);
   Idx imax(Idx l, Idx r);
   Idx succ(Idx l, uint32_t k);  // succ applied k times
+  Idx param(Idx name);          // the universe parameter with this name
 
   // --- building, with the obvious simplifications ---------------------------
   // `max 1 2 = 2`, `max u u = u`, `max 0 u = u`, `max (u+1) u = u+1`, ...
@@ -60,10 +61,16 @@ class Levels {
 
   Idx normalize(Idx l);
   bool is_equivalent(Idx a, Idx b);
+  // `l1 ≥ l2` for every value of the parameters. Like is_equivalent, it
+  // compares normal forms, and can miss some cases that hold.
+  bool is_geq(Idx l1, Idx l2);
+  // `l` is zero for every value of the parameters: `Sort l` is Prop.
+  bool normalizes_to_zero(Idx l) const;
 
  private:
   Idx push(LevelNode n);
   bool is_norm_lt(Idx a, Idx b) const;
+  bool is_geq_core(Idx l1, Idx l2);
   void push_max_args(Idx l, std::vector<Idx>& out) const;
   Idx mk_max(const std::vector<Idx>& args);
 

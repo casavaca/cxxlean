@@ -2,11 +2,12 @@
 // `inductive` block after everything before it, then checks it with
 // check_decl, as the main loop does. Each comment gives the Lean source.
 //
-// Only the types of a block are checked so far. A block whose types are
-// right still ends in NotImplemented, for its constructors and recursor;
-// that is what "accepted" means below.
+// The types and constructors of a block are checked so far. A block that
+// passes still ends in NotImplemented, for its recursor; that is what
+// "accepted" means below.
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 
 #include "../src/typecheck.hpp"
 
@@ -61,12 +62,22 @@ int main() {
   ex.levels.push_back(LevelNode{LevelKind::Param, u_name});
   const Idx u = static_cast<Idx>(ex.levels.size() - 1);
 
-  // One inductive type of a block: its type, numParams and numIndices.
+  // A constructor: its type, built from the Consts of the block's types
+  // (I, or I and J in a mutual block), and its number of fields.
+  struct Ctor {
+    std::function<Idx(const std::vector<Idx>&)> type;
+    uint32_t nfields;
+  };
+  // One inductive type of a block: its type, numParams, numIndices,
+  // universe parameters and constructors.
   struct Ty {
     Idx type;
     uint32_t nparams, nindices;
     std::vector<Idx> lparams = {};
+    std::vector<Ctor> ctors = {};
   };
+  std::vector<Idx> last;  // the Consts of the last block's types
+  std::string why;        // what the last accepted block declined on
   // Adds the block and checks it, as check_decl does when it reaches the
   // block's first type. "accepted": the types passed (see the top).
   auto accepted = [&](std::vector<Ty> tys) {
@@ -83,10 +94,34 @@ int main() {
       d.block = block;
       b.types.push_back(add_decl(d));
     }
+    last.clear();
+    for (size_t t = 0; t < tys.size(); ++t) {
+      std::vector<Idx> ls;
+      for (Idx p : tys[t].lparams) ls.push_back(lv.param(p));
+      last.push_back(x.constant(ex.decls[b.types[t]].name, ls));
+    }
+    for (size_t t = 0; t < tys.size(); ++t) {
+      for (uint32_t c = 0; c < tys[t].ctors.size(); ++c) {
+        Decl d;
+        d.kind = DeclKind::Ctor;
+        d.name = mk_name("I.mk");
+        d.lparams = tys[t].lparams;
+        d.type = tys[t].ctors[c].type(last);
+        d.induct = ex.decls[b.types[t]].name;
+        d.cidx = c;
+        d.num_params = tys[t].nparams;
+        d.num_fields = tys[t].ctors[c].nfields;
+        d.block = block;
+        const uint32_t i = add_decl(d);
+        b.ctors.push_back(i);
+        ex.decls[b.types[t]].ctors.push_back(d.name);
+      }
+    }
     ex.blocks.push_back(b);
     try {
       tc.check_decl(b.types[0]);
-    } catch (const NotImplemented&) {
+    } catch (const NotImplemented& e) {
+      why = e.what();
       return true;
     } catch (const KernelError&) {
       return false;
@@ -137,6 +172,101 @@ int main() {
   check(!accepted({{x.sort(u), 0, 0, {u_name}}, {x.sort(u), 0, 0}}), "A.{u}, B: different universe parameters");
   // Indices may differ: Ev, Od : Nat → Prop (mutual), or A : Nat → Type, B : Type.
   check(accepted({{pi(Nat, type), 0, 1}, {type, 0, 0}}), "A : Nat → Type, B : Type: indices may differ");
+
+  // --- constructors ------------------------------------------------------------
+  // axiom z : Nat;  axiom s : Nat → Nat
+  Decl zd;
+  zd.name = mk_name("z");
+  zd.type = Nat;
+  add_decl(zd);
+  const Idx z = x.constant(zd.name, {});
+  Decl sd;
+  sd.name = mk_name("s");
+  sd.type = pi(Nat, Nat);
+  add_decl(sd);
+  const Idx s = x.constant(sd.name, {});
+  auto app = [&](Idx f, std::vector<Idx> as) {
+    for (Idx a : as) f = x.app(f, a);
+    return f;
+  };
+  // A constructor type that does not mention the block.
+  auto fixed = [](Idx t) { return [t](const std::vector<Idx>&) { return t; }; };
+
+  // inductive Nat' : Type | zero : Nat' | succ : Nat' → Nat'
+  check(accepted({{type, 0, 0, {}, {
+      {[](auto& I) { return I[0]; }, 0},
+      {[&](auto& I) { return pi(I[0], I[0]); }, 1}}}}),
+        "Nat': zero, succ");
+  // inductive List (α : Type) : Type | nil : List α | cons : α → List α → List α
+  // Inside the constructor types, α is bvar 0 under one binder, bvar 1 under two.
+  check(accepted({{pi(type, type), 1, 0, {}, {
+      {[&](auto& I) { return pi(type, x.app(I[0], x.bvar(0))); }, 0},
+      {[&](auto& I) {
+         return pi(type, pi(x.bvar(0), pi(x.app(I[0], x.bvar(1)), x.app(I[0], x.bvar(2)))));
+       }, 2}}}}),
+        "List: nil, cons");
+  const Idx List = last[0];
+  // inductive Vec (α : Type) : Nat → Type
+  //   | nil : Vec α z
+  //   | cons : (n : Nat) → α → Vec α n → Vec α (s n)
+  check(accepted({{vec, 1, 1, {}, {
+      {[&](auto& I) { return pi(type, app(I[0], {x.bvar(0), z})); }, 0},
+      {[&](auto& I) {
+         // under α, n, a, v: α = bvar 3 … v = bvar 0
+         return pi(type, pi(Nat, pi(x.bvar(1), pi(app(I[0], {x.bvar(2), x.bvar(1)}),
+                                                  app(I[0], {x.bvar(3), x.app(s, x.bvar(2))})))));
+       }, 3}}}}),
+        "Vec: nil, cons, an inductive family");
+  // inductive Eq.{u} {α : Sort u} (a : α) : α → Prop | refl : Eq a a
+  check(accepted({{eq, 2, 1, {u_name}, {
+      {[&](auto& I) { return pi(x.sort(u), pi(x.bvar(0), app(I[0], {x.bvar(1), x.bvar(0), x.bvar(0)}))); }, 0}}}}),
+        "Eq: refl");
+  // mutual
+  //   inductive Ev : Nat → Prop | zero : Ev z | succ : (n : Nat) → Od n → Ev (s n)
+  //   inductive Od : Nat → Prop | succ : (n : Nat) → Ev n → Od (s n)
+  // end
+  check(accepted({{pi(Nat, prop), 0, 1, {}, {
+                      {[&](auto& I) { return x.app(I[0], z); }, 0},
+                      {[&](auto& I) { return pi(Nat, pi(x.app(I[1], x.bvar(0)), x.app(I[0], x.app(s, x.bvar(1))))); }, 2}}},
+                  {pi(Nat, prop), 0, 1, {}, {
+                      {[&](auto& I) { return pi(Nat, pi(x.app(I[0], x.bvar(0)), x.app(I[1], x.app(s, x.bvar(1))))); }, 2}}}}),
+        "Ev, Od: mutual, each using the other");
+
+  // Universes (section 2).
+  // inductive I : Type | mk : Type → I    -- holds a type
+  check(!accepted({{type, 0, 0, {}, {{[&](auto& I) { return pi(type, I[0]); }, 1}}}}),
+        "I : Type holding (β : Type): Type is in Type 1's list");
+  // inductive I : Type 1 | mk : Type → I
+  check(accepted({{x.sort(lv.succ(lv.succ(Levels::zero()))), 0, 0, {}, {{[&](auto& I) { return pi(type, I[0]); }, 1}}}}),
+        "I : Type 1 holding (β : Type)");
+  // inductive I : Prop | mk : Type → I    -- a proposition may hold anything
+  check(accepted({{prop, 0, 0, {}, {{[&](auto& I) { return pi(type, I[0]); }, 1}}}}),
+        "I : Prop holding (β : Type)");
+  // inductive I : Type | mk : (Nat → Nat) → I
+  check(accepted({{type, 0, 0, {}, {{[&](auto& I) { return pi(pi(Nat, Nat), I[0]); }, 1}}}}),
+        "I : Type holding (f : Nat → Nat)");
+
+  // Positivity (section 5). inductive I : Type | mk : <field> → I
+  auto with_field = [&](std::function<Idx(Idx)> field) {
+    return accepted({{type, 0, 0, {}, {{[&](auto& I) { return pi(field(I[0]), I[0]); }, 1}}}});
+  };
+  check(with_field([&](Idx I) { return pi(Nat, I); }), "(Nat → I): I only at the right");
+  check(!with_field([&](Idx I) { return pi(I, I); }), "(I → I): takes an I in");
+  check(!with_field([&](Idx I) { return pi(Nat, pi(I, I)); }), "(Nat → I → I): takes an I in");
+  check(!with_field([&](Idx I) { return pi(pi(I, Nat), Nat); }), "((I → Nat) → Nat): I left of a left");
+  // (List I): nested, which declines rather than being rejected.
+  check(with_field([&](Idx I) { return x.app(List, I); }) && why == "nested inductive types",
+        "(List I): a nested inductive, declined");
+
+  // The return type (section 3: parameters as they are).
+  check(!accepted({{type, 0, 0, {}, {{fixed(Nat), 0}}}}), "mk : Nat, not returning I");
+  check(!accepted({{pi(type, type), 1, 0, {}, {{[&](auto& I) { return pi(type, x.app(I[0], Nat)); }, 0}}}}),
+        "List.nil : (α : Type) → List Nat: the parameter changed");
+  check(!accepted({{pi(type, type), 1, 0, {}, {{[&](auto& I) { return pi(prop, x.app(I[0], x.bvar(0))); }, 0}}}}),
+        "List.nil : (α : Prop) → …: the parameter's type differs from List's");
+  // What the export says must fit.
+  check(!accepted({{type, 0, 0, {}, {{[&](auto& I) { return pi(I[0], I[0]); }, 2}}}}),
+        "succ : I → I declared with two fields");
 
   if (failures) return EXIT_FAILURE;
   std::printf("inductive_test: all passed\n");

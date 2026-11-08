@@ -6,13 +6,13 @@ The goal is to check large libraries such as Mathlib in little memory.
 
 Status: the checker checks axioms, definitions, theorems and opaques; it
 declines inductive types, Quot, literals and recursor reduction for now.
-On the arena test package: 74 correct, 0 wrong, 133 declined.
+On the arena test package: 86 correct, 0 wrong, 121 declined.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Read the ndjson export into flat tables; ids defined before use, no duplicate names | done |
 | M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done: infer with checks, whnf (beta, delta, zeta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
-| M2 | Inductive types (generate the recursor and compare), Quot | in progress: the types of a block (parameters, indices, universe) |
+| M2 | Inductive types (generate the recursor and compare), Quot | in progress: the types of a block (parameters, indices, universe), constructors (parameters, field universes, positivity, return type) |
 | M3 | Nat / String literals, nested inductives | |
 | M4 | Speed and memory | |
 

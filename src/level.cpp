@@ -12,6 +12,7 @@ Idx Levels::push(LevelNode n) {
 Idx Levels::succ(Idx l) { return push({LevelKind::Succ, l}); }
 Idx Levels::max(Idx l, Idx r) { return push({LevelKind::Max, l, r}); }
 Idx Levels::imax(Idx l, Idx r) { return push({LevelKind::IMax, l, r}); }
+Idx Levels::param(Idx name) { return push({LevelKind::Param, name}); }
 
 Idx Levels::succ(Idx l, uint32_t k) {
   for (; k > 0; --k) l = succ(l);
@@ -219,5 +220,42 @@ Idx Levels::normalize(Idx l) {
 }
 
 bool Levels::is_equivalent(Idx a, Idx b) { return same(a, b) || same(normalize(a), normalize(b)); }
+
+// The official is_geq_core, on normal forms. Each case is one reason why
+// l1 ≥ l2 holds:
+//   l2 is zero, or the same as l1;
+//   l2 = max a b, and l1 ≥ a and l1 ≥ b;
+//   l1 = max a b, and a ≥ l2 or b ≥ l2;
+//   l2 = imax a b, and l1 ≥ a and l1 ≥ b (imax a b is at most max a b);
+//   l1 = imax a b, and b ≥ l2 (imax a b is at least b);
+//   l1 = u+k and l2 = u+j on the same base u (or l2 a plain number j), k ≥ j;
+//   l1 = a+k and l2 = b+k with the same k > 0, and a ≥ b.
+bool Levels::is_geq_core(Idx l1, Idx l2) {
+  if (same(l1, l2) || kind(l2) == LevelKind::Zero) return true;
+  const LevelNode m = ex_.levels[l1], n = ex_.levels[l2];
+  if (n.kind == LevelKind::Max) return is_geq(l1, n.a) && is_geq(l1, n.b);
+  if (m.kind == LevelKind::Max && (is_geq(m.a, l2) || is_geq(m.b, l2))) return true;
+  if (n.kind == LevelKind::IMax) return is_geq(l1, n.a) && is_geq(l1, n.b);
+  if (m.kind == LevelKind::IMax) return is_geq(m.b, l2);
+  const auto [b1, k1] = to_offset(l1);
+  const auto [b2, k2] = to_offset(l2);
+  if (same(b1, b2) || kind(b2) == LevelKind::Zero) return k1 >= k2;
+  if (k1 == k2 && k1 > 0) return is_geq(b1, b2);
+  return false;
+}
+
+bool Levels::is_geq(Idx l1, Idx l2) { return is_geq_core(normalize(l1), normalize(l2)); }
+
+bool Levels::normalizes_to_zero(Idx l) const {
+  const LevelNode& n = ex_.levels[l];
+  switch (n.kind) {
+    case LevelKind::Zero: return true;
+    case LevelKind::Param:
+    case LevelKind::Succ: return false;
+    case LevelKind::Max: return normalizes_to_zero(n.a) && normalizes_to_zero(n.b);
+    case LevelKind::IMax: return normalizes_to_zero(n.b);  // imax a 0 = 0
+  }
+  return false;
+}
 
 }  // namespace cxxlean
