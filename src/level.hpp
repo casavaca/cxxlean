@@ -1,15 +1,21 @@
-// Building universe levels.
+// Universe levels: building them, and deciding when two are equal.
 //
 // A level is built from `zero`, `succ`, `max`, `imax` and parameters `u`.
 // `imax u v` is `max u v`, except that it is `zero` when `v` is `zero`; it is
 // the level of `(x : A) → B` with `A : Sort u` and `B : Sort v`, so that a
 // function into a proposition is again a proposition.
 //
-// The checker only builds levels here and never simplifies them, so `succ`
-// of `max u v` stays as written. Comparing levels comes with definitional
-// equality.
+// `succ`, `max` and `imax` build exactly what they are given, so one level can
+// be written many ways: `max 1 1`, `1`, `max 0 1`. Two levels are equal when
+// they normalize to the same tree (`is_equivalent`). As in the official
+// kernel, the normal form is a max of "base + k" terms, sorted, with every
+// term that another one covers dropped. It is not complete: some levels that
+// are equal for every value of their parameters still normalize apart, and
+// then the official kernel also says they differ.
 #pragma once
 
+#include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "export.hpp"
@@ -21,17 +27,45 @@ class Levels {
   // New levels go to the end of the export's level table, like new expressions.
   explicit Levels(Export& ex) : ex_(ex) {}
 
+  const LevelNode& operator[](Idx l) const { return ex_.levels[l]; }
+  LevelKind kind(Idx l) const { return ex_.levels[l].kind; }
+
+  // --- building, exactly as written (the official mk_*_core) ---------------
   static constexpr Idx zero() { return 0; }  // export id 0 is always zero
   Idx succ(Idx l);
   Idx max(Idx l, Idx r);
   Idx imax(Idx l, Idx r);
+  Idx succ(Idx l, uint32_t k);  // succ applied k times
+
+  // --- building, with the obvious simplifications ---------------------------
+  // `max 1 2 = 2`, `max u u = u`, `max 0 u = u`, `max (u+1) u = u+1`, ...
+  Idx mk_max(Idx l, Idx r);
+  // `imax u (v+1) = max u (v+1)`, `imax u 0 = 0`, `imax 1 u = u`, ...
+  Idx mk_imax(Idx l, Idx r);
 
   // `l` with each parameter `ps[i]` replaced by `us[i]`. This gives a
   // universe-polymorphic constant its levels: `List.{u}` used as `List.{0}`.
   Idx instantiate(Idx l, const std::vector<Idx>& ps, const std::vector<Idx>& us);
 
+  // --- comparing -------------------------------------------------------------
+  // Same tree, node by node. Different indices can hold the same tree, since
+  // the checker does not share nodes. (The official `operator==`.)
+  bool same(Idx a, Idx b) const;
+  // `u+3` is `(u, 3)`; a level that is not a succ is `(l, 0)`.
+  std::pair<Idx, uint32_t> to_offset(Idx l) const;
+  // `succ^k zero`, a plain number.
+  bool is_explicit(Idx l) const;
+  // Known to be at least 1 for every value of the parameters.
+  bool is_not_zero(Idx l) const;
+
+  Idx normalize(Idx l);
+  bool is_equivalent(Idx a, Idx b);
+
  private:
   Idx push(LevelNode n);
+  bool is_norm_lt(Idx a, Idx b) const;
+  void push_max_args(Idx l, std::vector<Idx>& out) const;
+  Idx mk_max(const std::vector<Idx>& args);
 
   Export& ex_;
 };
