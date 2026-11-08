@@ -56,6 +56,19 @@ class TypeChecker {
   Levels& levels() { return lv_; }
 
  private:
+  // The declaration with this name, or nullptr.
+  const Decl* find_decl(Idx name) const {
+    auto it = ex_.decl_by_name.find(name);
+    return it == ex_.decl_by_name.end() ? nullptr : &ex_.decls[it->second];
+  }
+  // An inductive type with one constructor, no indices, and no recursive
+  // field: a structure such as `Prod` or `Unit`.
+  static bool is_non_rec_structure(const Decl& d) {
+    return d.kind == DeclKind::Induct && d.ctors.size() == 1 && d.num_indices == 0 && !d.is_rec;
+  }
+  // `type : Prop`. `type` must be a type.
+  bool is_prop(Idx type);
+
   Idx infer_const(Idx e);
   Idx infer_app(Idx e);
   Idx infer_lambda(Idx e);
@@ -83,6 +96,11 @@ class TypeChecker {
   bool is_def_eq_levels(Idx t_fn, Idx s_fn);
   bool is_def_eq_args(Idx t, Idx s);
   bool is_def_eq_app(Idx t, Idx s);
+  LBool is_def_eq_proof_irrel(Idx t, Idx s);
+  bool try_eta_expansion_core(Idx t, Idx s);
+  bool try_eta_expansion(Idx t, Idx s) { return try_eta_expansion_core(t, s) || try_eta_expansion_core(s, t); }
+  bool is_def_eq_unit_like(Idx t, Idx s);
+  bool is_structure_mk(Idx e) const;
   LBool lazy_delta_reduction(Idx& t, Idx& s);
   Step lazy_delta_reduction_step(Idx& t, Idx& s);
 

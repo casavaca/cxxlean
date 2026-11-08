@@ -25,9 +25,9 @@ Idx TypeChecker::infer(Idx e) {
 
 Idx TypeChecker::infer_const(Idx e) {
   const ExprNode n = x_[e];
-  auto it = ex_.decl_by_name.find(n.a);
-  if (it == ex_.decl_by_name.end()) throw KernelError("unknown constant " + ex_.name_to_string(n.a));
-  const Decl& d = ex_.decls[it->second];
+  const Decl* found = find_decl(n.a);
+  if (!found) throw KernelError("unknown constant " + ex_.name_to_string(n.a));
+  const Decl& d = *found;
   if (d.lparams.size() != n.c)
     throw KernelError(ex_.name_to_string(n.a) + " expects " + std::to_string(d.lparams.size()) +
                       " universe levels, got " + std::to_string(n.c));
@@ -64,6 +64,14 @@ Idx TypeChecker::ensure_sort(Idx t) {
   const Idx r = whnf(t);
   if (x_.kind(r) == ExprKind::Sort) return x_[r].a;
   throw KernelError("type expected");
+}
+
+bool TypeChecker::is_prop(Idx type) {
+  // The level must be zero up to normalization: `Sort (imax 1 0)` is Prop
+  // without being written `Sort 0`. The official kernel notes that a purely
+  // syntactic test here is unsound: it would let a projection take data out
+  // of a proof.
+  return lv_.kind(lv_.normalize(ensure_sort(infer(type)))) == LevelKind::Zero;
 }
 
 Idx TypeChecker::ensure_pi(Idx t) {

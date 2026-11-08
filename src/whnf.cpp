@@ -54,9 +54,9 @@ Idx TypeChecker::whnf_core(Idx e) {
 const Decl* TypeChecker::is_delta(Idx e) const {
   const Idx f = x_.get_app_fn(e);
   if (x_.kind(f) != ExprKind::Const) return nullptr;
-  auto it = ex_.decl_by_name.find(x_[f].a);
-  if (it == ex_.decl_by_name.end()) return nullptr;
-  const Decl& d = ex_.decls[it->second];
+  const Decl* found = find_decl(x_[f].a);
+  if (!found) return nullptr;
+  const Decl& d = *found;
   // Axioms, inductive types, constructors and recursors have no value to
   // unfold. `opaque` has one, but promises never to unfold it.
   if (d.kind != DeclKind::Def && d.kind != DeclKind::Thm) return nullptr;
@@ -85,9 +85,9 @@ Idx TypeChecker::unfold_definition(Idx e) {
 void TypeChecker::decline_if_stuck(Idx e) const {
   const Idx f = x_.get_app_fn(e);
   if (f == e || x_.kind(f) != ExprKind::Const) return;
-  auto it = ex_.decl_by_name.find(x_[f].a);
-  if (it == ex_.decl_by_name.end()) return;
-  const Decl& d = ex_.decls[it->second];
+  const Decl* found = find_decl(x_[f].a);
+  if (!found) return;
+  const Decl& d = *found;
   if (d.kind == DeclKind::Rec) throw NotImplemented("whnf: recursors (iota)");
   if (d.kind == DeclKind::Quot && (d.quot == QuotKind::Lift || d.quot == QuotKind::Ind))
     throw NotImplemented("whnf: Quot.lift and Quot.ind");

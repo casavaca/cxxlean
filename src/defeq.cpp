@@ -11,14 +11,18 @@
 //   * computation              t ≡ s when t computes to t' and t' ≡ s (beta,
 //                              delta, ...: the rules of whnf.cpp);
 //   * congruence               f a ≡ g b when f ≡ g and a ≡ b;
-//   * proof irrelevance        two proofs of the same proposition    (not yet)
-//   * eta                      fun x => f x ≡ f                       (not yet)
+//   * proof irrelevance        p ≡ q when both are proofs of the same
+//                              proposition: a proof carries no data, so any
+//                              two proofs of P may stand for each other;
+//   * eta                      fun x => f x ≡ f: a function is determined by
+//                              what it does to an argument;
+//   * unit eta                 a ≡ b when their type is a structure with no
+//                              fields, such as Unit: it has one element;
 //   * structure eta            ⟨p.1, p.2⟩ ≡ p                         (not yet)
 //
-// Until the last three exist, a "false" from is_def_eq may be one of them
-// missing, so the checks in infer stay off. When a term is stuck on a
-// reduction rule we do not have yet (iota, literals) or the two sides call
-// for eta, it declines instead.
+// When a missing rule (structure eta, iota, literals) could still make the
+// two sides equal, is_def_eq declines instead of answering "different". So a
+// "false" means false.
 //
 // The order of the work follows the official kernel's is_def_eq_core:
 // cheap tests first, then whnf_core on both sides (no delta), then unfold
@@ -131,6 +135,50 @@ bool TypeChecker::is_def_eq_app(Idx t, Idx s) {
   return true;
 }
 
+// Proof irrelevance. If t is a proof of a proposition P, then t ≡ s exactly
+// when s is a proof of P too: equal terms have equal types, and any two
+// proofs of P are equal. If t is not a proof, this test cannot tell.
+TypeChecker::LBool TypeChecker::is_def_eq_proof_irrel(Idx t, Idx s) {
+  const Idx t_type = infer(t);
+  if (!is_prop(t_type)) return LBool::Undef;
+  return is_def_eq(t_type, infer(s)) ? LBool::True : LBool::False;
+}
+
+// Eta: `fun x => b ≡ s` when s is a function and `fun x => b ≡ fun x => s x`.
+// The right side is s eta-expanded; then the binder rule compares b with s x.
+// `s` is closed, so it can go under the new binder unchanged.
+bool TypeChecker::try_eta_expansion_core(Idx t, Idx s) {
+  if (x_.kind(t) != ExprKind::Lam || x_.kind(s) == ExprKind::Lam) return false;
+  const Idx s_type = whnf(infer(s));
+  if (x_.kind(s_type) != ExprKind::Pi) return false;
+  const ExprNode p = x_[s_type];
+  return is_def_eq(t, x_.binder(ExprKind::Lam, p.a, p.b, x_.app(s, x_.bvar(0)), p.bi));
+}
+
+// Unit eta: a structure with no fields has exactly one element, so any two
+// terms of that type are equal (for example any two `u v : Unit`).
+bool TypeChecker::is_def_eq_unit_like(Idx t, Idx s) {
+  const Idx t_type = whnf(infer(t));
+  const Idx f = x_.get_app_fn(t_type);
+  if (x_.kind(f) != ExprKind::Const) return false;
+  const Decl* I = find_decl(x_[f].a);
+  if (!I || !is_non_rec_structure(*I)) return false;
+  const Decl* ctor = find_decl(I->ctors[0]);
+  if (!ctor || ctor->num_fields != 0) return false;
+  return is_def_eq(t_type, infer(s));
+}
+
+// `S.mk a b`, the constructor of a structure applied to all its parameters
+// and fields. Against something else, only structure eta could make it equal.
+bool TypeChecker::is_structure_mk(Idx e) const {
+  const Idx f = x_.get_app_fn(e);
+  if (x_.kind(f) != ExprKind::Const) return false;
+  const Decl* ctor = find_decl(x_[f].a);
+  if (!ctor || ctor->kind != DeclKind::Ctor) return false;
+  const Decl* I = find_decl(ctor->induct);
+  return I && is_non_rec_structure(*I) && x_.get_app_args(e).size() == ctor->num_params + ctor->num_fields;
+}
+
 // One step of lazy delta: unfold the side whose head definition is higher
 // (see compare_hints), then whnf_core it. `t` and `s` are updated in place.
 TypeChecker::Step TypeChecker::lazy_delta_reduction_step(Idx& t, Idx& s) {
@@ -184,7 +232,16 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
     if (r != LBool::Undef) return r == LBool::True;
   }
 
-  // (proof irrelevance goes here)
+  // Proof irrelevance needs the types, and infer cannot do every term yet.
+  // When it cannot, go on without this rule, but do not answer "different"
+  // at the end: this rule might have said "equal".
+  std::string irrel_unknown;
+  try {
+    r = is_def_eq_proof_irrel(t_n, s_n);
+    if (r != LBool::Undef) return r == LBool::True;
+  } catch (const NotImplemented& e) {
+    irrel_unknown = e.what();
+  }
 
   r = lazy_delta_reduction(t_n, s_n);
   if (r != LBool::Undef) return r == LBool::True;
@@ -195,13 +252,16 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
     return true;
   if (m.kind == ExprKind::FVar && n.kind == ExprKind::FVar && m.a == n.a) return true;
   if (is_def_eq_app(t_n, s_n)) return true;
+  if (try_eta_expansion(t_n, s_n)) return true;
+  if (is_def_eq_unit_like(t_n, s_n)) return true;
 
   // About to answer "different". Decline when a missing rule could still
-  // make the two equal. (Both sides lambdas is decided by quick_is_def_eq.)
-  if (m.kind == ExprKind::Lam || n.kind == ExprKind::Lam) throw NotImplemented("def eq: eta");
+  // make the two equal.
+  if (is_structure_mk(t_n) != is_structure_mk(s_n)) throw NotImplemented("def eq: structure eta");
   if (is_lit(m.kind) || is_lit(n.kind)) throw NotImplemented("def eq: literals");
   decline_if_stuck(t_n);
   decline_if_stuck(s_n);
+  if (!irrel_unknown.empty()) throw NotImplemented(irrel_unknown);
   return false;
 }
 
