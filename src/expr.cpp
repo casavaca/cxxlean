@@ -77,6 +77,16 @@ bool Exprs::has_fvar(Idx e) {
 // proof can mention the same subterm a million times, and walking it a
 // million times would be hopeless.
 
+std::vector<Idx> Exprs::get_app_args(Idx e) const {
+  std::vector<Idx> args;
+  while (kind(e) == ExprKind::App) {
+    args.push_back(ex_.exprs[e].b);
+    e = ex_.exprs[e].a;
+  }
+  std::reverse(args.begin(), args.end());  // collected from the last argument back
+  return args;
+}
+
 Idx Exprs::instantiate(Idx body, Idx value) {
   std::unordered_map<uint64_t, Idx> done;
   std::function<Idx(Idx, uint32_t)> go = [&](Idx e, uint32_t depth) -> Idx {

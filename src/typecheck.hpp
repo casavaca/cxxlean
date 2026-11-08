@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "expr.hpp"
 #include "level.hpp"
@@ -47,6 +48,10 @@ class TypeChecker {
   // See whnf.cpp.
   Idx whnf(Idx e);
 
+  // Definitional equality: do `t` and `s` compute to the same thing? Both
+  // must be closed. See defeq.cpp.
+  bool is_def_eq(Idx t, Idx s);
+
   Exprs& exprs() { return x_; }
   Levels& levels() { return lv_; }
 
@@ -65,7 +70,21 @@ class TypeChecker {
 
   // whnf.cpp
   Idx whnf_core(Idx e);
+  const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
+  void decline_if_stuck(Idx e) const;
+
+  // defeq.cpp. LBool is a yes / no / "this test cannot tell".
+  enum class LBool : uint8_t { False, True, Undef };
+  enum class Step : uint8_t { Continue, Unknown, Equal, Different };
+  bool is_def_eq_core(Idx t, Idx s);
+  LBool quick_is_def_eq(Idx t, Idx s);
+  bool is_def_eq_binding(Idx t, Idx s);
+  bool is_def_eq_levels(Idx t_fn, Idx s_fn);
+  bool is_def_eq_args(Idx t, Idx s);
+  bool is_def_eq_app(Idx t, Idx s);
+  LBool lazy_delta_reduction(Idx& t, Idx& s);
+  Step lazy_delta_reduction_step(Idx& t, Idx& s);
 
   Export& ex_;
   Levels lv_;
@@ -75,6 +94,9 @@ class TypeChecker {
   std::unordered_map<Idx, Idx> infer_cache_;
   // Likewise a node always has the same whnf.
   std::unordered_map<Idx, Idx> whnf_cache_;
+  // Pairs (t, s) already found equal, and pairs whose arguments were found
+  // not equal in lazy_delta_reduction_step. Key: see pair_key in defeq.cpp.
+  std::unordered_set<uint64_t> eqv_success_, eqv_failure_;
 };
 
 }  // namespace cxxlean

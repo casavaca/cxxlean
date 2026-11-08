@@ -38,6 +38,13 @@ class Exprs {
 
   const ExprNode& operator[](Idx e) const { return ex_.exprs[e]; }
   ExprKind kind(Idx e) const { return ex_.exprs[e].kind; }
+  // `f a b c` is a spine of binary App nodes, `((f a) b) c`. These give the
+  // function at its head, `f`, and the arguments in order, `[a, b, c]`.
+  Idx get_app_fn(Idx e) const {
+    while (kind(e) == ExprKind::App) e = ex_.exprs[e].a;
+    return e;
+  }
+  std::vector<Idx> get_app_args(Idx e) const;
   // The universe arguments of a Const node: `[0, 1]` for `Prod.{0, 1}`.
   std::vector<Idx> const_levels(Idx e) const {
     const ExprNode& n = ex_.exprs[e];

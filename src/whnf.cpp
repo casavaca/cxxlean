@@ -26,16 +26,6 @@
 
 namespace cxxlean {
 
-namespace {
-
-// The function at the head of an application: `f` in `f a b c`.
-Idx get_app_fn(const Exprs& x, Idx e) {
-  while (x.kind(e) == ExprKind::App) e = x[e].a;
-  return e;
-}
-
-}  // namespace
-
 Idx TypeChecker::whnf_core(Idx e) {
   const ExprNode n = x_[e];
   switch (n.kind) {
@@ -59,24 +49,48 @@ Idx TypeChecker::whnf_core(Idx e) {
   }
 }
 
+// The declaration of the constant at the head of `e` (`c` in `c a b`), if
+// delta can unfold it; nullptr otherwise.
+const Decl* TypeChecker::is_delta(Idx e) const {
+  const Idx f = x_.get_app_fn(e);
+  if (x_.kind(f) != ExprKind::Const) return nullptr;
+  auto it = ex_.decl_by_name.find(x_[f].a);
+  if (it == ex_.decl_by_name.end()) return nullptr;
+  const Decl& d = ex_.decls[it->second];
+  // Axioms, inductive types, constructors and recursors have no value to
+  // unfold. `opaque` has one, but promises never to unfold it.
+  if (d.kind != DeclKind::Def && d.kind != DeclKind::Thm) return nullptr;
+  if (d.lparams.size() != x_[f].c) return nullptr;  // infer rejects this case
+  return &d;
+}
+
 // delta. Unfolds the constant at the head of `e`, keeping its arguments:
 // `c a b` becomes `v a b`, where `v` is the value of `c`. Returns kNone when
-// the head is not a constant with a value.
+// is_delta says no.
 Idx TypeChecker::unfold_definition(Idx e) {
   const ExprNode n = x_[e];
   if (n.kind == ExprKind::App) {
     const Idx f = unfold_definition(n.a);
     return f == kNone ? kNone : x_.app(f, n.b);
   }
-  if (n.kind != ExprKind::Const) return kNone;
-  auto it = ex_.decl_by_name.find(n.a);
-  if (it == ex_.decl_by_name.end()) return kNone;
+  const Decl* d = is_delta(e);
+  if (!d) return kNone;
+  return x_.instantiate_lparams(d->value, d->lparams, x_.const_levels(e), lv_);
+}
+
+// `e` is stuck: no rule we have applies. With iota missing, a recursor
+// applied to arguments may be stuck only because of us; so may `Quot.lift`
+// and `Quot.ind`, which have their own reduction rule. Rather than answer
+// as if `e` were final, decline.
+void TypeChecker::decline_if_stuck(Idx e) const {
+  const Idx f = x_.get_app_fn(e);
+  if (f == e || x_.kind(f) != ExprKind::Const) return;
+  auto it = ex_.decl_by_name.find(x_[f].a);
+  if (it == ex_.decl_by_name.end()) return;
   const Decl& d = ex_.decls[it->second];
-  // Axioms, inductive types, constructors and recursors have no value to
-  // unfold. `opaque` has one, but promises never to unfold it.
-  if (d.kind != DeclKind::Def && d.kind != DeclKind::Thm) return kNone;
-  if (d.lparams.size() != n.c) return kNone;  // infer rejects this case
-  return x_.instantiate_lparams(d.value, d.lparams, x_.const_levels(e), lv_);
+  if (d.kind == DeclKind::Rec) throw NotImplemented("whnf: recursors (iota)");
+  if (d.kind == DeclKind::Quot && (d.quot == QuotKind::Lift || d.quot == QuotKind::Ind))
+    throw NotImplemented("whnf: Quot.lift and Quot.ind");
 }
 
 Idx TypeChecker::whnf(Idx e) {
@@ -100,18 +114,7 @@ Idx TypeChecker::whnf(Idx e) {
     t = next;
   }
 
-  // `t` is stuck. With iota missing, a recursor applied to arguments may be
-  // stuck only because of us; so may `Quot.lift` and `Quot.ind`, which have
-  // their own reduction rule.
-  const Idx f = get_app_fn(x_, t);
-  if (f != t && x_.kind(f) == ExprKind::Const) {
-    if (auto it = ex_.decl_by_name.find(x_[f].a); it != ex_.decl_by_name.end()) {
-      const Decl& d = ex_.decls[it->second];
-      if (d.kind == DeclKind::Rec) throw NotImplemented("whnf: recursors (iota)");
-      if (d.kind == DeclKind::Quot && (d.quot == QuotKind::Lift || d.quot == QuotKind::Ind))
-        throw NotImplemented("whnf: Quot.lift and Quot.ind");
-    }
-  }
+  decline_if_stuck(t);
   return whnf_cache_[e] = t;
 }
 

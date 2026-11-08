@@ -164,6 +164,34 @@ int main() {
   // P : Prop is not a function, even after whnf.
   check(throws<KernelError>([&] { tc.infer(x.app(p, p)); }), "applying a non-function is rejected");
 
+  // --- is_def_eq -------------------------------------------------------------
+  const Idx q = x.push_local(anon, prop);  // another Q : Prop
+  check(tc.is_def_eq(p, p), "P ≡ P");
+  check(!tc.is_def_eq(p, q), "P ≢ Q");
+  check(!tc.is_def_eq(prop, type), "Prop ≢ Type");
+  check(tc.is_def_eq(x.sort(lv.max(u, u)), x.sort(u)), "Sort (max u u) ≡ Sort u: level equivalence");
+  check(tc.is_def_eq(x.app(lam(prop, x.bvar(0)), p), p), "(fun A => A) P ≡ P: beta");
+  check(tc.is_def_eq(T, prop) && tc.is_def_eq(prop, T), "T ≡ Prop: delta, on either side");
+  check(tc.is_def_eq(x.app(K, p), p), "K P ≡ P: delta, then beta");
+  check(tc.is_def_eq(x.app(K, p), x.app(x.constant(x[K].a, {}), p)),
+        "K P ≡ K P built twice: same head, equal arguments");
+  check(!tc.is_def_eq(x.app(K, p), x.app(K, q)), "K P ≢ K Q");
+  check(tc.is_def_eq(pi(T, T), pi(prop, prop)), "T → T ≡ Prop → Prop: binder domains and bodies");
+  check(tc.is_def_eq(lam(T, x.bvar(0)), lam(prop, x.bvar(0))), "fun (a : T) => a ≡ fun (a : Prop) => a");
+  check(!tc.is_def_eq(lam(prop, x.bvar(0)), lam(prop, p)), "fun a => a ≢ fun a => P");
+
+  // An axiom with a universe parameter: equal levels make equal constants.
+  const Idx ax_name = add_decl("Ax", DeclKind::Axiom, {u_name}, type, kNone);
+  const Idx one = lv.succ(Levels::zero());
+  check(tc.is_def_eq(x.constant(ax_name, {one}), x.constant(ax_name, {lv.max(one, Levels::zero())})),
+        "Ax.{1} ≡ Ax.{max 1 0}");
+  check(!tc.is_def_eq(x.constant(ax_name, {one}), x.constant(ax_name, {Levels::zero()})), "Ax.{1} ≢ Ax.{0}");
+
+  // Missing rules decline instead of answering "different".
+  check(throws<NotImplemented>([&] { tc.is_def_eq(x.app(R, p), p); }), "a stuck recursor declines");
+  check(throws<NotImplemented>([&] { tc.is_def_eq(lam(prop, x.app(g, x.bvar(0))), g); }),
+        "fun A => g A  vs  g needs eta: declines");
+
   if (failures) return EXIT_FAILURE;
   std::printf("typecheck_test: all passed\n");
   return EXIT_SUCCESS;
