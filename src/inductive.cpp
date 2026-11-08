@@ -98,6 +98,52 @@
 //
 // H.mk holds β, so by section 2, H must be declared in Type 1.
 //
+// numParams is not worked out by the kernel: Lean's elaborator decides it
+// (promotion included) and the export states it, with numIndices, for each
+// type. The kernel checks that the numbers fit: the type has numParams
+// binders and then numIndices more (check_inductive_types), and each
+// constructor returns the parameters as they are (check_constructors).
+//
+// --- 4. Mutual blocks ---------------------------------------------------------
+//
+//   mutual
+//   inductive Ev : Nat → Prop             -- n is even
+//     | zero : Ev 0
+//     | succ : Od n → Ev (n+1)
+//   inductive Od : Nat → Prop             -- n is odd
+//     | succ : Ev n → Od (n+1)
+//   end
+//
+// Ev's constructors use Od and Od's use Ev, so neither can come first. They
+// are declared together, as one block, and the export puts the block on one
+// line: types [Ev, Od], constructors [Ev.zero, Ev.succ, Od.succ], recursors
+// [Ev.rec, Od.rec]. A single `inductive` is a block of one type, so the code
+// handles blocks only.
+//
+// The types of a block must have
+//
+//   the same universe parameters    all .{u}, or all none
+//   the same parameters             a parameter is fixed once, outside,
+//                                   for the whole block
+//   the same Sort                   all in Prop, or all in Type, …
+//
+// and may have different indices. Because the parameters are shared,
+// check_inductive_types makes one FVar per parameter, for the first type,
+// and opens every other type with the same FVars; so the α in Ev's
+// constructors and the α in Od's are one variable.
+//
+// A block may have no way to start: here A needs a B and B needs an A,
+//
+//   mutual
+//   inductive A : Type | mk : B → A
+//   inductive B : Type | mk : A → B
+//   end
+//
+// so no value can ever be built. That is fine: A and B are empty types,
+// like False. The kernel promises only that the values are exactly what the
+// constructors build. (With A : Type and B : Prop the block is rejected, for
+// a different reason: the Sorts differ.)
+//
 // --- The checks ---------------------------------------------------------------
 //
 // The official kernel checks a block (one `inductive`, or several mutual
