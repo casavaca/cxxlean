@@ -10,8 +10,8 @@
 // they normalize to the same tree (`is_equivalent`). As in the official
 // kernel, the normal form is a max of "base + k" terms, sorted, with every
 // term that another one covers dropped. It is not complete: some levels that
-// are equal for every value of their parameters still normalize apart, and
-// then the official kernel also says they differ.
+// are equal for every value of their parameters still normalize apart (see
+// the comment on normalize).
 #pragma once
 
 #include <cstdint>

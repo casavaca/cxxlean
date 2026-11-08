@@ -149,10 +149,10 @@ Idx Levels::mk_max(const std::vector<Idx>& args) {
 //
 //   * Write `l` as `base + k`. A param or zero is already normal.
 //   * `imax a b`: normalize both sides, then simplify with mk_imax. When that
-//     turns it into `max a b`, the terms of a and b are not merged and sorted
-//     again, so the result can still have a covered term: `max (max u (w+1))
-//     (max (u+1) (v+1))` keeps `u`. The official kernel does the same, and
-//     this is one way two equal levels can normalize apart.
+//     turns it into a max, put `k` back and normalize the whole max again, so
+//     that its terms are merged and sorted with the others. The official
+//     kernel stops before this step and can keep a covered term:
+//     `max (max u (w+1)) (max (u+1) (v+1))` keeps `u` there.
 //   * `max ...`: flatten the max into its terms and normalize each one; sort
 //     them; drop every term that another one covers; add `k` back to each
 //     term (`(max a b) + 1` is `max (a+1) (b+1)`) and rebuild the max.
@@ -160,6 +160,13 @@ Idx Levels::mk_max(const std::vector<Idx>& args) {
 // A term is covered when there is a larger one with the same base: `u` by
 // `u+2`. A number `n` is covered by any `v + m` with `m >= n`, since `v` is at
 // least 0.
+//
+// The normal form is still not complete. `max (imax u v) v` and `imax u v`
+// are equal: both are 0 when v = 0, and `max u v` otherwise. But they
+// normalize to different trees, so is_equivalent says they differ. Deciding
+// such cases needs a case split on whether `v` is 0, which the official kernel
+// does not do either. Saying "differ" for equal levels is safe: it can only
+// make the checker reject, never accept something wrong.
 Idx Levels::normalize(Idx l) {
   const auto [r, k] = to_offset(l);
   const LevelNode n = ex_.levels[r];
@@ -167,7 +174,14 @@ Idx Levels::normalize(Idx l) {
     case LevelKind::Zero:
     case LevelKind::Param: return l;
     case LevelKind::Succ: return l;  // unreachable: to_offset removed every succ
-    case LevelKind::IMax: return succ(mk_imax(normalize(n.a), normalize(n.b)), k);
+    case LevelKind::IMax: {
+      const Idx m = mk_imax(normalize(n.a), normalize(n.b));
+      // When mk_imax turned it into a max, normalize that max as a whole, so
+      // that its terms are merged and sorted with the others (and `k` goes
+      // inside). The official kernel stops here and keeps `max a b` as is.
+      if (kind(m) == LevelKind::Max) return normalize(succ(m, k));
+      return succ(m, k);
+    }
     case LevelKind::Max: break;
   }
 

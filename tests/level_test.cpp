@@ -54,6 +54,9 @@ int main() {
   check(eq(imax(u, u), u), "imax u u = u");
   check(eq(imax(u, plus(v, 1)), max(u, plus(v, 1))), "imax u (v+1) = max u (v+1)");
   check(eq(max(num(1), imax(u, plus(v, 1))), max(plus(v, 1), u)), "max 1 (imax u (v+1)) = max (v+1) u");
+  check(eq(imax(max(u, plus(w, 1)), max(plus(u, 1), plus(v, 1))), max(plus(u, 1), max(plus(v, 1), plus(w, 1)))),
+        "imax (max u (w+1)) (max (u+1) (v+1)) = max (u+1) (max (v+1) (w+1)): the official kernel misses this");
+  check(eq(plus(imax(u, plus(v, 1)), 1), max(plus(u, 1), plus(v, 2))), "(imax u (v+1))+1 = max (u+1) (v+2)");
 
   // Different levels.
   check(!eq(u, v), "u ≠ v");
