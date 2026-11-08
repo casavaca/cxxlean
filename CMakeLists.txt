@@ -21,6 +21,7 @@ add_library(cxxlean_core STATIC
   src/whnf.cpp
   src/defeq.cpp
   src/decl.cpp
+  src/inductive.cpp
 )
 
 add_executable(cxxlean src/main.cpp)
@@ -35,7 +36,10 @@ add_executable(typecheck_test tests/typecheck_test.cpp)
 target_link_libraries(typecheck_test cxxlean_core)
 add_executable(level_test tests/level_test.cpp)
 target_link_libraries(level_test cxxlean_core)
+add_executable(inductive_test tests/inductive_test.cpp)
+target_link_libraries(inductive_test cxxlean_core)
 enable_testing()
 add_test(NAME expr_test COMMAND expr_test)
 add_test(NAME typecheck_test COMMAND typecheck_test)
 add_test(NAME level_test COMMAND level_test)
+add_test(NAME inductive_test COMMAND inductive_test)

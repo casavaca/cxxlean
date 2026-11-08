@@ -10,8 +10,9 @@
 //   * a definition's, theorem's or opaque's value is well typed, and its type
 //     is definitionally equal to the declared type.
 //
-// Inductive types (with their constructors and recursors) and Quot need
-// checks of their own, which come with M2; they decline for now.
+// An inductive type, its constructors and its recursor are checked together,
+// as one block, when the block's first type comes up (inductive.cpp). Quot
+// comes with M2; it declines for now.
 #include "typecheck.hpp"
 
 #include <algorithm>
@@ -20,13 +21,7 @@ namespace cxxlean {
 
 void TypeChecker::check_decl(uint32_t i) {
   const Decl& d = ex_.decls[i];
-  switch (d.kind) {
-    case DeclKind::Induct:
-    case DeclKind::Ctor:
-    case DeclKind::Rec: throw NotImplemented("inductive types");
-    case DeclKind::Quot: throw NotImplemented("Quot");
-    default: break;
-  }
+  if (d.kind == DeclKind::Quot) throw NotImplemented("Quot");
   // An unsafe or partial definition may refer to itself, which needs the
   // official two-phase add; leave them for later. A safe declaration that
   // uses one is still rejected, by infer_const.
@@ -40,6 +35,11 @@ void TypeChecker::check_decl(uint32_t i) {
   for (size_t j = 0; j < d.lparams.size(); ++j)
     if (std::find(d.lparams.begin() + j + 1, d.lparams.end(), d.lparams[j]) != d.lparams.end())
       throw KernelError("duplicate universe parameter " + ex_.name_to_string(d.lparams[j]));
+
+  if (d.kind == DeclKind::Induct || d.kind == DeclKind::Ctor || d.kind == DeclKind::Rec) {
+    if (i == ex_.blocks.at(d.block).types[0]) check_inductive(d.block);
+    throw NotImplemented("inductive types: constructors and recursors");
+  }
 
   ensure_sort(check(d.type));
   if (d.kind == DeclKind::Thm && !is_prop(d.type)) throw KernelError("the type of a theorem must be a proposition");

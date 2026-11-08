@@ -92,6 +92,11 @@ class TypeChecker {
   // Every universe parameter in `l` is one the declaration declares.
   void check_level(Idx l) const;
 
+  // inductive.cpp: checks the inductive block `block` of the export.
+  // AddInductive, the official add_inductive_fn, does the work.
+  void check_inductive(uint32_t block);
+  friend class AddInductive;
+
   // The level `u` of a type that must be a Sort, and the Pi node of a type
   // that must be a function type. Both are the official kernel's names. `t`
   // may only reduce to that shape, as `T` does after `def T := Type`, so
