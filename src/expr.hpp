@@ -55,6 +55,10 @@ class Exprs {
   Idx binding_body(Idx e) const { return ex_.exprs[e].c; }
   BinderInfo binding_info(Idx e) const { return ex_.exprs[e].bi; }
   Idx mdata_expr(Idx e) const { return ex_.exprs[e].a; }
+  // `p.1` of a structure S is Proj with sname = S, idx = 0, expr = p.
+  Idx proj_sname(Idx e) const { return ex_.exprs[e].a; }
+  uint32_t proj_idx(Idx e) const { return ex_.exprs[e].b; }
+  Idx proj_expr(Idx e) const { return ex_.exprs[e].c; }
   // The digits of a NatLit, or the text of a StrLit.
   const std::string& lit_value(Idx e) const {
     const ExprNode& n = ex_.exprs[e];
@@ -92,6 +96,7 @@ class Exprs {
   Idx constant(Idx name, const std::vector<Idx>& levels);
   Idx app(Idx f, Idx arg);
   Idx binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
+  Idx proj(Idx sname, uint32_t idx, Idx e);
 
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.

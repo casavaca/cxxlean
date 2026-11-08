@@ -15,6 +15,8 @@
 //   Lam     b : B under x : A  gives  (fun x : A => b) : (x : A) → B
 //   Pi      A : Sort u, and B : Sort v under x : A,
 //           give  ((x : A) → B) : Sort (imax u v)
+//   Proj    p : S params  gives  p.i : (type of field i of S.mk), with the
+//           parameters put in and earlier fields read off p (see infer_proj)
 #pragma once
 
 #include <stdexcept>
@@ -73,6 +75,7 @@ class TypeChecker {
   Idx infer_app(Idx e);
   Idx infer_lambda(Idx e);
   Idx infer_pi(Idx e);
+  Idx infer_proj(Idx e);
 
   // The level `u` of a type that must be a Sort, and the Pi node of a type
   // that must be a function type. Both are the official kernel's names. `t`
@@ -81,8 +84,12 @@ class TypeChecker {
   Idx ensure_sort(Idx t);
   Idx ensure_pi(Idx t);
 
-  // whnf.cpp
-  Idx whnf_core(Idx e);
+  // whnf.cpp. With cheap_proj, whnf_core reduces the structure under a
+  // projection with whnf_core instead of whnf, so without unfolding
+  // definitions; def eq uses that to stay lazy.
+  Idx whnf_core(Idx e, bool cheap_proj = false);
+  Idx reduce_proj(Idx e, bool cheap_proj);
+  Idx reduce_proj_core(Idx c, Idx sname, uint32_t idx);
   const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
   void decline_if_stuck(Idx e) const;
@@ -99,10 +106,13 @@ class TypeChecker {
   LBool is_def_eq_proof_irrel(Idx t, Idx s);
   bool try_eta_expansion_core(Idx t, Idx s);
   bool try_eta_expansion(Idx t, Idx s) { return try_eta_expansion_core(t, s) || try_eta_expansion_core(s, t); }
+  bool try_eta_struct_core(Idx t, Idx s);
+  bool try_eta_struct(Idx t, Idx s) { return try_eta_struct_core(t, s) || try_eta_struct_core(s, t); }
   bool is_def_eq_unit_like(Idx t, Idx s);
-  bool is_structure_mk(Idx e) const;
   LBool lazy_delta_reduction(Idx& t, Idx& s);
   Step lazy_delta_reduction_step(Idx& t, Idx& s);
+  Idx try_unfold_proj_app(Idx e);
+  bool lazy_delta_proj_reduction(Idx& t, Idx& s, Idx sname, uint32_t idx);
 
   Export& ex_;
   Levels lv_;

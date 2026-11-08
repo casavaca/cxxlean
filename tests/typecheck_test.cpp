@@ -203,8 +203,9 @@ int main() {
   // Structures. U : Type with U.mk : U (no fields), and S : Type with
   // S.mk : Prop → S (one field).
   // `ctor_type` builds the constructor's type from the structure's Const.
-  auto add_structure = [&](const char* type_name, const char* ctor_name, auto ctor_type, uint32_t fields) {
-    const Idx I_name = add_decl(type_name, DeclKind::Induct, {}, type, kNone);
+  auto add_structure = [&](const char* type_name, const char* ctor_name, auto ctor_type, uint32_t fields,
+                           Idx sort) {
+    const Idx I_name = add_decl(type_name, DeclKind::Induct, {}, sort, kNone);
     const Idx I = x.constant(I_name, {});
     const Idx c_name = add_decl(ctor_name, DeclKind::Ctor, {}, ctor_type(I), kNone);
     ex.decls[ex.decl_by_name[I_name]].ctors = {c_name};
@@ -213,15 +214,34 @@ int main() {
     c.num_fields = fields;
     return std::pair{I, x.constant(c_name, {})};
   };
-  const Idx U = add_structure("U", "U.mk", [](Idx I) { return I; }, 0).first;
+  const Idx U = add_structure("U", "U.mk", [](Idx I) { return I; }, 0, type).first;
   const Idx u1 = x.push_local(anon, U), u2 = x.push_local(anon, U);
   check(tc.is_def_eq(u1, u2), "u1 ≡ u2 : U, a structure without fields: unit eta");
 
-  const auto [S, S_mk] = add_structure("S", "S.mk", [&](Idx I) { return pi(prop, I); }, 1);
+  const auto [S, S_mk] = add_structure("S", "S.mk", [&](Idx I) { return pi(prop, I); }, 1, type);
+  const Idx S_name = x.const_name(S);
   const Idx s0 = x.push_local(anon, S);
   check(!tc.is_def_eq(x.app(S_mk, p), x.app(S_mk, q)), "S.mk P ≢ S.mk Q");
-  check(throws<NotImplemented>([&] { tc.is_def_eq(x.app(S_mk, p), s0); }),
-        "S.mk P  vs  s : S needs structure eta: declines");
+
+  // Projections.
+  check(same(ex, tc.infer(x.proj(S_name, 0, s0)), prop), "s.1 : Prop, the type of S's field");
+  check(same(ex, tc.whnf(x.proj(S_name, 0, x.app(S_mk, p))), p), "(S.mk P).1  ⇒  P: proj");
+  check(tc.is_def_eq(x.proj(S_name, 0, s0), x.proj(S_name, 0, s0)), "s.1 ≡ s.1 built twice");
+  check(throws<KernelError>([&] { tc.infer(x.proj(S_name, 1, s0)); }), "s.2 is rejected: S has one field");
+  check(throws<KernelError>([&] { tc.infer(x.proj(x.const_name(U), 0, s0)); }),
+        "U.1 of s : S is rejected: wrong structure");
+
+  // Structure eta.
+  check(tc.is_def_eq(x.app(S_mk, x.proj(S_name, 0, s0)), s0) && tc.is_def_eq(s0, x.app(S_mk, x.proj(S_name, 0, s0))),
+        "S.mk s.1 ≡ s: structure eta, on either side");
+  check(!tc.is_def_eq(x.app(S_mk, p), s0), "S.mk P ≢ s, since s.1 ≢ P");
+
+  // A proposition-valued structure cannot give out data. PS : Prop with
+  // PS.mk : Prop → PS has a field that is a type, not a proof.
+  const auto [PS, PS_mk] = add_structure("PS", "PS.mk", [&](Idx I) { return pi(prop, I); }, 1, prop);
+  const Idx ps = x.push_local(anon, PS);
+  check(throws<KernelError>([&] { tc.infer(x.proj(x.const_name(PS), 0, ps)); }),
+        "ps.1 for ps : PS is rejected: a proof cannot give out a type");
 
   if (failures) return EXIT_FAILURE;
   std::printf("typecheck_test: all passed\n");

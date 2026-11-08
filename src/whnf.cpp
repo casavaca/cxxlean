@@ -11,7 +11,7 @@
 //   delta  c.{us}           ⇒  the value of c, with its universe parameters
 //                              set to us (only for `def` and `theorem`)
 //   zeta   let x := v; b    ⇒  b[x := v]                     (not yet)
-//   proj   (mk a b).1       ⇒  a                              (not yet)
+//   proj   (S.mk a b).1     ⇒  a     (`.1` is field 0 of the structure S)
 //   iota   a recursor applied to a constructor ⇒ the matching rule (not yet)
 //
 // As in the official kernel, the work is split in two. `whnf_core` applies
@@ -26,27 +26,51 @@
 
 namespace cxxlean {
 
-Idx TypeChecker::whnf_core(Idx e) {
+Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
   switch (x_.kind(e)) {
     case ExprKind::App: {
       const Idx fn = x_.app_fn(e), arg = x_.app_arg(e);
       // Put the function in whnf first: in `(f a) b` the lambda that `b`
       // goes into may only appear after `f a` is reduced.
-      const Idx f = whnf_core(fn);
+      const Idx f = whnf_core(fn, cheap_proj);
       if (x_.kind(f) == ExprKind::Lam) {
         // beta. The argument is closed, as `instantiate` requires.
-        return whnf_core(x_.instantiate(x_.binding_body(f), arg));
+        return whnf_core(x_.instantiate(x_.binding_body(f), arg), cheap_proj);
       }
       return f == fn ? e : x_.app(f, arg);
     }
-    case ExprKind::MData: return whnf_core(x_.mdata_expr(e));
+    case ExprKind::Proj: {
+      const Idx r = reduce_proj(e, cheap_proj);
+      return r == kNone ? e : whnf_core(r, cheap_proj);
+    }
+    case ExprKind::MData: return whnf_core(x_.mdata_expr(e), cheap_proj);
     case ExprKind::Let: throw NotImplemented("whnf: let (zeta)");
-    case ExprKind::Proj: throw NotImplemented("whnf: projections");
     default:
       // Sort, Pi, Lam, Const, FVar, BVar and literals are already in whnf as
       // far as whnf_core goes. A Const may still unfold: that is delta, below.
       return e;
   }
+}
+
+// proj. Computes the structure under `p.i` until it shows its constructor,
+// and returns field i; kNone when it does not get there.
+Idx TypeChecker::reduce_proj(Idx e, bool cheap_proj) {
+  const Idx p = x_.proj_expr(e);
+  const Idx c = cheap_proj ? whnf_core(p, cheap_proj) : whnf(p);
+  return reduce_proj_core(c, x_.proj_sname(e), x_.proj_idx(e));
+}
+
+// Field idx of `c`, when c is `S.mk params fields` for the structure `sname`.
+Idx TypeChecker::reduce_proj_core(Idx c, Idx sname, uint32_t idx) {
+  if (x_.kind(c) == ExprKind::StrLit) throw NotImplemented("whnf: projection of a string literal");
+  const Idx mk = x_.get_app_fn(c);
+  if (x_.kind(mk) != ExprKind::Const) return kNone;
+  const Decl* ctor = find_decl(x_.const_name(mk));
+  // A constructor of another type can only come from an ill-typed term,
+  // which infer_proj rejects; do not project it.
+  if (!ctor || ctor->kind != DeclKind::Ctor || ctor->induct != sname) return kNone;
+  const std::vector<Idx> args = x_.get_app_args(c);
+  return ctor->num_params + idx < args.size() ? args[ctor->num_params + idx] : kNone;
 }
 
 // The declaration of the constant at the head of `e` (`c` in `c a b`), if

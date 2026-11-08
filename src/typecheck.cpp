@@ -12,12 +12,13 @@ Idx TypeChecker::infer(Idx e) {
     case ExprKind::App: t = infer_app(e); break;
     case ExprKind::Lam: t = infer_lambda(e); break;
     case ExprKind::Pi: t = infer_pi(e); break;
+    case ExprKind::Proj: t = infer_proj(e); break;
     case ExprKind::MData: t = infer(x_.mdata_expr(e)); break;
     case ExprKind::BVar:
       // Binders are opened with FVars before the checker goes under them, so
       // a bvar here is not bound by anything.
       throw KernelError("loose bound variable #" + std::to_string(x_.bvar_idx(e)));
-    default: throw NotImplemented("infer: let, literals and projections");
+    default: throw NotImplemented("infer: let and literals");
   }
   return infer_cache_[e] = t;
 }
@@ -54,6 +55,60 @@ Idx TypeChecker::infer_pi(Idx e) {
   const Idx x = x_.push_local(name, domain);
   const Idx v = ensure_sort(infer(x_.instantiate(body, x)));
   return x_.sort(lv_.imax(u, v));
+}
+
+// `p.i`, where p : S a₁ … aₙ and S is a structure with constructor
+//
+//   S.mk : (params) → (f₀ : A₀) → (f₁ : A₁ f₀) → … → S params
+//
+// The type of field i is Aᵢ, with the parameters set to a₁ … aₙ, and with
+// each earlier field fⱼ that Aᵢ mentions set to p.j. So walk down the
+// constructor's type: put in the parameters, then the earlier fields, and
+// read off the domain at position i.
+//
+// When S is a proposition, p is a proof and carries no data, so only fields
+// that are themselves proofs may be taken out of it. Otherwise a projection
+// could tell two proofs of S apart, and proof irrelevance says it cannot.
+Idx TypeChecker::infer_proj(Idx e) {
+  const Idx sname = x_.proj_sname(e), p = x_.proj_expr(e);
+  const uint32_t idx = x_.proj_idx(e);
+  const Idx type = whnf(infer(p));
+  const Idx I = x_.get_app_fn(type);
+  const std::vector<Idx> args = x_.get_app_args(type);
+  auto invalid = [&] { return KernelError("invalid projection " + ex_.name_to_string(sname) + "." + std::to_string(idx)); };
+  if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != sname) throw invalid();
+  const Decl* S = find_decl(sname);
+  if (!S || S->kind != DeclKind::Induct || S->ctors.size() != 1 ||
+      args.size() != S->num_params + S->num_indices)
+    throw invalid();
+  const Decl* mk = find_decl(S->ctors[0]);
+  if (!mk) throw invalid();
+
+  Idx r = x_.instantiate_lparams(mk->type, mk->lparams, x_.const_levels(I), lv_);
+  for (uint32_t i = 0; i < S->num_params; ++i) {  // the parameters
+    r = whnf(r);
+    if (x_.kind(r) != ExprKind::Pi) throw invalid();
+    r = x_.instantiate(x_.binding_body(r), args[i]);
+  }
+  const bool is_prop_type = is_prop(type);
+  for (uint32_t i = 0; i < idx; ++i) {  // the fields before field idx
+    r = whnf(r);
+    if (x_.kind(r) != ExprKind::Pi) throw invalid();
+    const Idx body = x_.binding_body(r);
+    if (x_.loose_bvar_range(body) > 0) {
+      // A later field's type mentions field i. If S is a proposition, field i
+      // must be a proof, or the type of field idx would depend on data.
+      if (is_prop_type && !is_prop(x_.binding_domain(r))) throw invalid();
+      r = x_.instantiate(body, x_.proj(sname, i, p));
+    } else {
+      r = body;
+    }
+  }
+  r = whnf(r);
+  if (x_.kind(r) != ExprKind::Pi) throw invalid();
+  r = x_.binding_domain(r);
+  if (is_prop_type && !is_prop(r)) throw invalid();
+  return r;
 }
 
 Idx TypeChecker::ensure_sort(Idx t) {

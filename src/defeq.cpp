@@ -18,9 +18,10 @@
 //                              what it does to an argument;
 //   * unit eta                 a ≡ b when their type is a structure with no
 //                              fields, such as Unit: it has one element;
-//   * structure eta            ⟨p.1, p.2⟩ ≡ p                         (not yet)
+//   * structure eta            ⟨p.1, p.2⟩ ≡ p: a structure is determined by
+//                              its fields.
 //
-// When a missing rule (structure eta, iota, literals) could still make the
+// When a missing rule (iota, let, literals) could still make the
 // two sides equal, is_def_eq declines instead of answering "different". So a
 // "false" means false.
 //
@@ -168,15 +169,31 @@ bool TypeChecker::is_def_eq_unit_like(Idx t, Idx s) {
   return is_def_eq(t_type, infer(s));
 }
 
-// `S.mk a b`, the constructor of a structure applied to all its parameters
-// and fields. Against something else, only structure eta could make it equal.
-bool TypeChecker::is_structure_mk(Idx e) const {
-  const Idx f = x_.get_app_fn(e);
+// Structure eta: `s ≡ S.mk a b` when s.1 ≡ a and s.2 ≡ b. A structure is
+// determined by its fields, so any s equals the structure built from its own
+// projections. The types are compared first: for `S.mk a b` of another type
+// the field-by-field test would be meaningless.
+bool TypeChecker::try_eta_struct_core(Idx t, Idx s) {
+  const Idx f = x_.get_app_fn(s);
   if (x_.kind(f) != ExprKind::Const) return false;
-  const Decl* ctor = find_decl(x_.const_name(f));
-  if (!ctor || ctor->kind != DeclKind::Ctor) return false;
-  const Decl* I = find_decl(ctor->induct);
-  return I && is_non_rec_structure(*I) && x_.get_app_args(e).size() == ctor->num_params + ctor->num_fields;
+  const Decl* mk = find_decl(x_.const_name(f));
+  if (!mk || mk->kind != DeclKind::Ctor) return false;
+  const std::vector<Idx> args = x_.get_app_args(s);
+  if (args.size() != mk->num_params + mk->num_fields) return false;
+  const Decl* S = find_decl(mk->induct);
+  if (!S || !is_non_rec_structure(*S)) return false;
+  if (!is_def_eq(infer(t), infer(s))) return false;
+  for (uint32_t i = mk->num_params; i < args.size(); ++i)
+    if (!is_def_eq(x_.proj(mk->induct, i - mk->num_params, t), args[i])) return false;
+  return true;
+}
+
+// `p.i a b`, a projection applied to arguments, computed with whnf_core
+// (projections fully reduced). kNone if `e` is not one or does not change.
+Idx TypeChecker::try_unfold_proj_app(Idx e) {
+  if (x_.kind(x_.get_app_fn(e)) != ExprKind::Proj) return kNone;
+  const Idx r = whnf_core(e);
+  return r == e ? kNone : r;
 }
 
 // One step of lazy delta: unfold the side whose head definition is higher
@@ -185,22 +202,37 @@ TypeChecker::Step TypeChecker::lazy_delta_reduction_step(Idx& t, Idx& s) {
   const Decl* dt = is_delta(t);
   const Decl* ds = is_delta(s);
   if (!dt && !ds) return Step::Unknown;  // neither side unfolds
-  const int c = !dt ? 1 : !ds ? -1 : compare_hints(*dt, *ds);
-  if (c < 0) {
-    t = whnf_core(unfold_definition(t));
-  } else if (c > 0) {
-    s = whnf_core(unfold_definition(s));
+  if (dt && !ds) {
+    // Only t unfolds. But if s is a projection that computes, do that first:
+    // unfolding t could go on for a long time, and `s` may get to t's shape
+    // cheaply. (An official kernel performance fix.)
+    if (const Idx r = try_unfold_proj_app(s); r != kNone)
+      s = r;
+    else
+      t = whnf_core(unfold_definition(t), true);
+  } else if (!dt && ds) {
+    if (const Idx r = try_unfold_proj_app(t); r != kNone)
+      t = r;
+    else
+      s = whnf_core(unfold_definition(s), true);
   } else {
-    // The same definition on both sides, applied: `f a ≡ f b`. Try a ≡ b
-    // before unfolding f. If that fails, remember it, so a later step that
-    // meets the same pair does not try again.
-    if (dt == ds && x_.kind(t) == ExprKind::App && x_.kind(s) == ExprKind::App &&
-        dt->hint == HintKind::Regular && !eqv_failure_.count(pair_key(t, s))) {
-      if (is_def_eq_levels(x_.get_app_fn(t), x_.get_app_fn(s)) && is_def_eq_args(t, s)) return Step::Equal;
-      eqv_failure_.insert(pair_key(t, s));
+    const int c = compare_hints(*dt, *ds);
+    if (c < 0) {
+      t = whnf_core(unfold_definition(t), true);
+    } else if (c > 0) {
+      s = whnf_core(unfold_definition(s), true);
+    } else {
+      // The same definition on both sides, applied: `f a ≡ f b`. Try a ≡ b
+      // before unfolding f. If that fails, remember it, so a later step that
+      // meets the same pair does not try again.
+      if (dt == ds && x_.kind(t) == ExprKind::App && x_.kind(s) == ExprKind::App &&
+          dt->hint == HintKind::Regular && !eqv_failure_.count(pair_key(t, s))) {
+        if (is_def_eq_levels(x_.get_app_fn(t), x_.get_app_fn(s)) && is_def_eq_args(t, s)) return Step::Equal;
+        eqv_failure_.insert(pair_key(t, s));
+      }
+      t = whnf_core(unfold_definition(t), true);
+      s = whnf_core(unfold_definition(s), true);
     }
-    t = whnf_core(unfold_definition(t));
-    s = whnf_core(unfold_definition(s));
   }
   switch (quick_is_def_eq(t, s)) {
     case LBool::True: return Step::Equal;
@@ -221,12 +253,33 @@ TypeChecker::LBool TypeChecker::lazy_delta_reduction(Idx& t, Idx& s) {
   }
 }
 
+// `t.i ≡ s.i`, given the two structures t and s. Unfold them lazily, as for
+// any two terms; when that stops, take field i if both show a constructor,
+// and otherwise compare the structures themselves (equal structures have
+// equal fields). Only a "yes" is final: the caller tries other rules on no.
+bool TypeChecker::lazy_delta_proj_reduction(Idx& t, Idx& s, Idx sname, uint32_t idx) {
+  while (true) {
+    switch (lazy_delta_reduction_step(t, s)) {
+      case Step::Continue: break;
+      case Step::Equal: return true;
+      case Step::Unknown:
+      case Step::Different: {
+        const Idx ft = reduce_proj_core(t, sname, idx), fs = reduce_proj_core(s, sname, idx);
+        if (ft != kNone && fs != kNone) return is_def_eq_core(ft, fs);
+        return is_def_eq_core(t, s);
+      }
+    }
+  }
+}
+
 bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
   LBool r = quick_is_def_eq(t, s);
   if (r != LBool::Undef) return r == LBool::True;
 
-  // Compute both sides without delta: beta, and later the other rules.
-  Idx t_n = whnf_core(t), s_n = whnf_core(s);
+  // Compute both sides without delta. Projections are reduced cheaply here,
+  // without unfolding the structure: for `a.1 ≡ b.1` we want to try a ≡ b
+  // before unfolding a and b.
+  Idx t_n = whnf_core(t, true), s_n = whnf_core(s, true);
   if (t_n != t || s_n != s) {
     r = quick_is_def_eq(t_n, s_n);
     if (r != LBool::Undef) return r == LBool::True;
@@ -252,13 +305,24 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
       is_def_eq_levels(t_n, s_n))
     return true;
   if (tk == ExprKind::FVar && sk == ExprKind::FVar && x_.fvar_id(t_n) == x_.fvar_id(s_n)) return true;
+  if (tk == ExprKind::Proj && sk == ExprKind::Proj && x_.proj_sname(t_n) == x_.proj_sname(s_n) &&
+      x_.proj_idx(t_n) == x_.proj_idx(s_n)) {
+    Idx tc = x_.proj_expr(t_n), sc = x_.proj_expr(s_n);
+    if (lazy_delta_proj_reduction(tc, sc, x_.proj_sname(t_n), x_.proj_idx(t_n))) return true;
+  }
+
+  // Now reduce projections fully (whnf on the structure). If that changes
+  // anything, start over on the new terms.
+  const Idx t_nn = whnf_core(t_n), s_nn = whnf_core(s_n);
+  if (t_nn != t_n || s_nn != s_n) return is_def_eq_core(t_nn, s_nn);
+
   if (is_def_eq_app(t_n, s_n)) return true;
   if (try_eta_expansion(t_n, s_n)) return true;
+  if (try_eta_struct(t_n, s_n)) return true;
   if (is_def_eq_unit_like(t_n, s_n)) return true;
 
   // About to answer "different". Decline when a missing rule could still
   // make the two equal.
-  if (is_structure_mk(t_n) != is_structure_mk(s_n)) throw NotImplemented("def eq: structure eta");
   if (is_lit(tk) || is_lit(sk)) throw NotImplemented("def eq: literals");
   decline_if_stuck(t_n);
   decline_if_stuck(s_n);
