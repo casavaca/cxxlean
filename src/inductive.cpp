@@ -1,33 +1,78 @@
 // Inductive types: the official kernel's inductive.cpp (add_inductive_fn).
 //
-// An `inductive` declaration adds a type, its constructors, and a recursor.
-// The values of the type are exactly what the constructors build:
+// --- 0. Universes are lists ---------------------------------------------------
+//
+// A universe is a list of its members:
+//
+//   Prop:    True, False, 1 = 1, …
+//   Type:    Nat, Bool, List Nat, Nat → Nat, …
+//   Type 1:  Type, Nat → Type, List Type, …
+//
+// `A : Sort k` says that A is in the list of Sort k. Type is not in its own
+// list; it is in the list of Type 1. That is the Sort rule,
+// Sort k : Sort (k+1).
+//
+// --- 1. An inductive declaration adds a type to a list ------------------------
 //
 //   inductive Nat : Type
 //     | zero : Nat
 //     | succ : Nat → Nat
 //
-// --- Parameters and indices ------------------------------------------------
+// adds Nat to the list of Type, with its constructors zero and succ and a
+// recursor Nat.rec. The values of Nat are exactly what the constructors
+// build. What a constructor takes is what its values hold: its fields. succ
+// has one field, a Nat; zero has none.
+//
+// --- 2. What a type may hold --------------------------------------------------
+//
+// For each field (x : A) of each constructor, find the list A is in: infer
+// the type of A, which is some Sort. It must be the list the inductive type
+// is declared in, or a lower one. For `inductive I : Type`:
+//
+//   (n : Nat)           Nat is in Type's list: fine
+//   (f : Nat → Nat)     fine
+//   (xs : List Bool)    fine
+//   (g : Bool → Type)   only in the list of Type 1: rejected
+//   (β : Type)          Type is only in the list of Type 1: rejected
+//
+// Why: without the rule, a value of I could hold any member of Type's list,
+// I itself included, and a list that holds itself gives Girard's paradox. A
+// field that is itself a type, like β, is what forces I up to Type 1.
+//
+// A proposition (I : Prop) may have fields of any type: Prop is
+// impredicative, as in the Pi rule with imax.
+//
+// In the code (check_constructors, next): walk down the constructor's Pi;
+// ensure_type on each field's domain finds its list; is_geq compares.
+//
+// --- 3. Parameters and indices ------------------------------------------------
 //
 // The binders of the type split in two: the first numParams are parameters,
 // the rest are indices.
+//
+//   inductive List (α : Type) : Type
+//     | nil  : List α
+//     | cons : α → List α → List α
+//
+// α is a parameter: every constructor returns `List α` with α as it is. It
+// is fixed once, outside, so it is not a field. In full,
+//
+//   List.cons : {α : Type} →               -- parameter
+//               (h : α) → (t : List α) →   -- fields
+//               List α
+//
+// so List can stay in Type although α : Type. The fields of a constructor
+// are its binders after the parameters.
 //
 //   inductive Vec (α : Type) : Nat → Type
 //     | nil  : Vec α 0
 //     | cons : α → Vec α n → Vec α (n+1)
 //
-// α is a parameter: every constructor returns `Vec α _` with α as it is, so
-// it is fixed once for the whole declaration. The Nat is an index: it is a
-// position that each constructor fills with a term of its own (0, n+1). So
-// the declaration defines a whole family of types, Vec α 0, Vec α 1, …, at
-// once, and each constructor says which member it builds. Vec α 0 has only
-// nil; Vec α 3 has only cons. Such a type is an inductive family.
-//
-// Only a prefix of the binders can be parameters: one number, numParams,
-// says where they end. (Lean writes them before the colon, and promotes the
-// leading binders after the colon that no constructor changes.)
-//
-// Equality is a family too:
+// The Nat is an index: a position that each constructor fills with a term
+// of its own (0, n+1). So Vec defines a whole family of types, Vec α 0,
+// Vec α 1, …, at once, and each constructor says which member it builds:
+// Vec α 0 has only nil, Vec α 3 only cons. Such a type is an inductive
+// family. Equality is one:
 //
 //   inductive Eq {α : Sort u} (a : α) : α → Prop
 //     | refl : Eq a a
@@ -35,63 +80,25 @@
 // Parameters α and a, one index, which refl fills with a: so `Eq a b` has a
 // value only when b is a.
 //
-// --- Universes: which fields a type may hold -------------------------------
+// Which binders are parameters. One number, numParams, says where they
+// end, so they are a prefix. Lean writes them before the colon, and
+// promotes the leading binders after the colon that every constructor
+// leaves as they are:
 //
-// Step 0. A universe is a list of its members:
+//   inductive L : Type → Type     -- α written after the colon, but no
+//     | nil  : L α                -- constructor changes it: promoted,
+//     | cons : α → L α → L α      -- numParams = 1
 //
-//   Prop:    True, False, 1 = 1, …
-//   Type:    Nat, Bool, List Nat, Nat → Nat, …
-//   Type 1:  Type, Nat → Type, List Type, …
+// A binder that cannot be promoted stays an index, and a constructor that
+// fills it with a variable takes that variable as a field:
 //
-// Type is not in its own list; it is in the list of Type 1. (That is the
-// Sort rule, Sort k : Sort (k+1): infer puts each Sort one list up.)
-//
-// Step 1. Write out a constructor's full type, with every binder Lean added
-// for you. The first numParams binders are the parameters; the rest are the
-// fields, what a value built by this constructor holds.
-//
-//   inductive H : Type → Bool → Type     -- no parameters
-//     | mk  : (β : Type) → H β true
+//   inductive H : Type → Bool → Type
+//     | mk  : (β : Type) → H β true   -- β here, Nat below: an index
 //     | nat : H Nat false
 //
-//   H.mk : (β : Type) → H β true          -- one field, β
+// H.mk holds β, so by section 2, H must be declared in Type 1.
 //
-//   inductive List (α : Type) : Type     -- one parameter, α
-//   List.cons : {α : Type} →              -- parameter: not a field
-//               (h : α) → (t : List α) →  -- two fields
-//               List α
-//
-// Step 2. For each field (x : A), find the list A is in: infer the type of
-// A, which is some Sort.
-//
-//   List.cons   (h : α)     α : Type      in Type's list
-//               (t : List α) List α : Type in Type's list
-//   H.mk        (β : Type)  Type : Type 1  in Type 1's list
-//
-// Step 3. Compare with the list I is declared in. `inductive I : Type` puts
-// I in Type's list, so the type of each field must be in that list too, or
-// in a lower one. List passes; H fails, as Type is only in Type 1's list.
-// Declared as `H : Type → Bool → Type 1`, it would pass.
-//
-// More fields, for `inductive I : Type`:
-//
-//   (f : Nat → Nat)     Nat → Nat is in Type's list: fine
-//   (xs : List Bool)    List Bool is in Type's list: fine
-//   (g : Bool → Type)   only in the list of Type 1: rejected
-//
-// Why. Without the rule, a value of I could hold any member of Type's list,
-// I itself included; a list that holds itself gives Girard's paradox. A
-// field that is itself a type, like β, is the case that forces I a level
-// up. A parameter does not: it is given from outside, not held.
-//
-// A proposition (I : Prop) may have fields of any type: Prop is
-// impredicative, as in the Pi rule with imax.
-//
-// In the code (check_constructors, next): step 1 is the walk down the
-// constructor's Pi, step 2 is ensure_type on each field's domain, step 3
-// compares levels with is_geq.
-//
-// --- The checks --------------------------------------------------------------
+// --- The checks ---------------------------------------------------------------
 //
 // The official kernel checks a block (one `inductive`, or several mutual
 // ones) in this order, with the official names:
