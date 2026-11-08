@@ -20,6 +20,7 @@ add_library(cxxlean_core STATIC
   src/typecheck.cpp
   src/whnf.cpp
   src/defeq.cpp
+  src/decl.cpp
 )
 
 add_executable(cxxlean src/main.cpp)

@@ -243,6 +243,34 @@ int main() {
   check(throws<KernelError>([&] { tc.infer(x.proj(x.const_name(PS), 0, ps)); }),
         "ps.1 for ps : PS is rejected: a proof cannot give out a type");
 
+  // --- check_decl ------------------------------------------------------------
+  // Each call adds one declaration after all the ones above and checks it.
+  auto decl_ok = [&](const char* n, DeclKind k, std::vector<Idx> ps, Idx t, Idx v) {
+    add_decl(n, k, std::move(ps), t, v);
+    tc.check_decl(static_cast<uint32_t>(ex.decls.size() - 1));
+    return true;
+  };
+  auto decl_rejected = [&](const char* n, DeclKind k, std::vector<Idx> ps, Idx t, Idx v) {
+    return throws<KernelError>([&] { decl_ok(n, k, std::move(ps), t, v); });
+  };
+  check(decl_ok("good1", DeclKind::Def, {}, pi(prop, prop), K), "def good1 : Prop → Prop := K");
+  check(decl_ok("good2", DeclKind::Def, {}, type, T), "def good2 : Type := T");
+  check(decl_rejected("bad1", DeclKind::Def, {}, prop, x.app(K, prop)), "K Prop: the argument Prop is not a Prop");
+  check(decl_rejected("bad2", DeclKind::Thm, {}, prop, prop), "a theorem whose type is Prop, not a proposition");
+  check(decl_rejected("bad3", DeclKind::Axiom, {}, x.sort(u), kNone), "Sort u without declaring u");
+  check(decl_ok("good3", DeclKind::Axiom, {u_name}, x.sort(u), kNone), "Sort u with u declared");
+  check(decl_rejected("bad5", DeclKind::Def, {}, prop, lam(p, p)), "fun (a : P) => P has type P → Prop, not Prop");
+  check(decl_rejected("bad6", DeclKind::Def, {}, pi(prop, prop), lam(h, h)), "fun (x : h) => …: h is a proof, not a type");
+
+  // A declaration may only use the ones before it. Add `early := Later`,
+  // then `Later`, then check `early`.
+  // add_decl makes one new name per call, so Later's will be the second next.
+  const Idx later_name = static_cast<Idx>(ex.names.size() + 1);
+  add_decl("early", DeclKind::Def, {}, prop, x.constant(later_name, {}));
+  const uint32_t early = static_cast<uint32_t>(ex.decls.size() - 1);
+  check(add_decl("Later", DeclKind::Axiom, {}, prop, kNone) == later_name, "(test setup) Later got the expected name");
+  check(throws<KernelError>([&] { tc.check_decl(early); }), "early := Later, with Later declared after it");
+
   if (failures) return EXIT_FAILURE;
   std::printf("typecheck_test: all passed\n");
   return EXIT_SUCCESS;

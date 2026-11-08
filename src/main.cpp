@@ -12,7 +12,7 @@
 #include <cstring>
 #include <string>
 
-#include "export.hpp"
+#include "typecheck.hpp"
 
 namespace {
 
@@ -65,5 +65,25 @@ int main(int argc, char** argv) {
                  ex.lean_version.c_str(), ex.names.size(), ex.levels.size(), ex.exprs.size(),
                  ex.decls.size(), ex.blocks.size());
   }
-  return finish(cxxlean::Verdict::Decline, "type checking is not implemented yet");
+
+  // Check every declaration in file order. An error anywhere makes the file
+  // wrong, so it is rejected at once. A declaration we cannot check yet does
+  // not stop us: a later one may still be wrong. Only when every declaration
+  // checked is the file accepted.
+  cxxlean::TypeChecker tc(ex);
+  std::string declined;
+  for (uint32_t i = 0; i < ex.decls.size(); ++i) {
+    const std::string name = ex.name_to_string(ex.decls[i].name);
+    try {
+      tc.check_decl(i);
+    } catch (const cxxlean::KernelError& e) {
+      return finish(cxxlean::Verdict::Reject, name + ": " + e.what());
+    } catch (const cxxlean::NotImplemented& e) {
+      if (declined.empty()) declined = name + ": " + e.what();
+    } catch (const std::exception& e) {
+      return finish(cxxlean::Verdict::Error, name + ": internal error: " + e.what());
+    }
+  }
+  if (!declined.empty()) return finish(cxxlean::Verdict::Decline, declined);
+  return finish(cxxlean::Verdict::Accept, "");
 }

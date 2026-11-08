@@ -1,10 +1,11 @@
 // Type inference: given a term, compute its type.
 //
-// For now `infer` runs in what the official kernel calls `infer_only` mode:
-// it computes the type the term would have if it were well typed, but does
-// not check that it is. For an application `f a` it reads the result type off
-// the type of `f` and never compares the type of `a` with the domain; that
-// comparison needs definitional equality, which comes next.
+// There are two modes, as in the official kernel. `check` computes the type
+// and checks that the term is well typed: in `f a` the type of `a` must be
+// definitionally equal to the domain of f, a binder's domain must be a type,
+// a universe parameter must be declared, and so on. `infer` (the official
+// `infer_only` mode) skips those checks and only computes the type the term
+// has if it is well typed; def eq uses it on terms that were checked before.
 //
 // Each rule is the typing rule of the same name:
 //
@@ -43,8 +44,16 @@ class TypeChecker {
  public:
   explicit TypeChecker(Export& ex) : ex_(ex), lv_(ex), x_(ex) {}
 
-  // The type of `e`, which must be closed (free variables are fine).
-  Idx infer(Idx e);
+  // The type of `e`, which must be closed (free variables are fine). `check`
+  // also checks that `e` is well typed, inside the declaration that
+  // check_decl set up; `infer` assumes it is.
+  Idx infer(Idx e) { return infer_type_core(e, true); }
+  Idx check(Idx e) { return infer_type_core(e, false); }
+
+  // Checks declaration i of the export, as the official kernel's
+  // environment::add_* does. Throws KernelError when it is wrong, and
+  // NotImplemented when it needs something not written yet. See decl.cpp.
+  void check_decl(uint32_t i);
 
   // `e` computed at its head until no rule applies (weak head normal form).
   // See whnf.cpp.
@@ -71,11 +80,14 @@ class TypeChecker {
   // `type : Prop`. `type` must be a type.
   bool is_prop(Idx type);
 
-  Idx infer_const(Idx e);
-  Idx infer_app(Idx e);
-  Idx infer_lambda(Idx e);
-  Idx infer_pi(Idx e);
-  Idx infer_proj(Idx e);
+  Idx infer_type_core(Idx e, bool infer_only);
+  Idx infer_const(Idx e, bool infer_only);
+  Idx infer_app(Idx e, bool infer_only);
+  Idx infer_lambda(Idx e, bool infer_only);
+  Idx infer_pi(Idx e, bool infer_only);
+  Idx infer_proj(Idx e, bool infer_only);
+  // Every universe parameter in `l` is one the declaration declares.
+  void check_level(Idx l) const;
 
   // The level `u` of a type that must be a Sort, and the Pi node of a type
   // that must be a function type. Both are the official kernel's names. `t`
@@ -117,9 +129,20 @@ class TypeChecker {
   Export& ex_;
   Levels lv_;
   Exprs x_;
+
+  // The declaration being checked (set by check_decl): its universe
+  // parameters, its safety, and how many declarations it may refer to (those
+  // before it in the file).
+  const std::vector<Idx>* lparams_ = nullptr;
+  Safety safety_ = Safety::Safe;
+  uint32_t visible_ = 0;
+
   // A node always has the same type, so each one is inferred once. This holds
   // with free variables too: an FVar's type never changes after it is made.
-  std::unordered_map<Idx, Idx> infer_cache_;
+  // [1] is for infer, [0] for check. Whether a node checks depends on the
+  // declaration (a universe parameter may be declared in one and not in
+  // another), so check_decl empties [0] for each declaration.
+  std::unordered_map<Idx, Idx> infer_cache_[2];
   // Likewise a node always has the same whnf.
   std::unordered_map<Idx, Idx> whnf_cache_;
   // Pairs (t, s) already found equal, and pairs whose arguments were found

@@ -1,59 +1,102 @@
 #include "typecheck.hpp"
 
+#include <algorithm>
+
 namespace cxxlean {
 
-Idx TypeChecker::infer(Idx e) {
-  if (auto it = infer_cache_.find(e); it != infer_cache_.end()) return it->second;
+Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
+  auto& cache = infer_cache_[infer_only];
+  if (auto it = cache.find(e); it != cache.end()) return it->second;
   Idx t;
   switch (x_.kind(e)) {
-    case ExprKind::Sort: t = x_.sort(lv_.succ(x_.sort_level(e))); break;
-    case ExprKind::Const: t = infer_const(e); break;
+    case ExprKind::Sort:
+      if (!infer_only) check_level(x_.sort_level(e));
+      t = x_.sort(lv_.succ(x_.sort_level(e)));
+      break;
+    case ExprKind::Const: t = infer_const(e, infer_only); break;
     case ExprKind::FVar: t = x_.local(e).type; break;
-    case ExprKind::App: t = infer_app(e); break;
-    case ExprKind::Lam: t = infer_lambda(e); break;
-    case ExprKind::Pi: t = infer_pi(e); break;
-    case ExprKind::Proj: t = infer_proj(e); break;
-    case ExprKind::MData: t = infer(x_.mdata_expr(e)); break;
+    case ExprKind::App: t = infer_app(e, infer_only); break;
+    case ExprKind::Lam: t = infer_lambda(e, infer_only); break;
+    case ExprKind::Pi: t = infer_pi(e, infer_only); break;
+    case ExprKind::Proj: t = infer_proj(e, infer_only); break;
+    case ExprKind::MData: t = infer_type_core(x_.mdata_expr(e), infer_only); break;
     case ExprKind::BVar:
       // Binders are opened with FVars before the checker goes under them, so
       // a bvar here is not bound by anything.
       throw KernelError("loose bound variable #" + std::to_string(x_.bvar_idx(e)));
     default: throw NotImplemented("infer: let and literals");
   }
-  return infer_cache_[e] = t;
+  return cache[e] = t;
 }
 
-Idx TypeChecker::infer_const(Idx e) {
+void TypeChecker::check_level(Idx l) const {
+  const LevelNode& n = ex_.levels[l];
+  switch (n.kind) {
+    case LevelKind::Zero: return;
+    case LevelKind::Param:
+      if (!lparams_ || std::find(lparams_->begin(), lparams_->end(), n.a) == lparams_->end())
+        throw KernelError("undeclared universe parameter " + ex_.name_to_string(n.a));
+      return;
+    case LevelKind::Succ: check_level(n.a); return;
+    case LevelKind::Max:
+    case LevelKind::IMax:
+      check_level(n.a);
+      check_level(n.b);
+      return;
+  }
+}
+
+Idx TypeChecker::infer_const(Idx e, bool infer_only) {
   const Idx name = x_.const_name(e);
   const Decl* d = find_decl(name);
   if (!d) throw KernelError("unknown constant " + ex_.name_to_string(name));
   if (d->lparams.size() != x_.const_num_levels(e))
     throw KernelError(ex_.name_to_string(name) + " expects " + std::to_string(d->lparams.size()) +
                       " universe levels, got " + std::to_string(x_.const_num_levels(e)));
+  if (!infer_only) {
+    // A declaration may only use the ones before it: the official kernel
+    // adds them to its environment one at a time, in file order.
+    if (static_cast<uint32_t>(d - ex_.decls.data()) >= visible_)
+      throw KernelError("unknown constant " + ex_.name_to_string(name) + " (declared later)");
+    // Unsafe and partial definitions may loop or lie about their type, so a
+    // safe declaration must not rest on them.
+    if (d->safety == Safety::Unsafe && safety_ != Safety::Unsafe)
+      throw KernelError("a safe declaration uses the unsafe " + ex_.name_to_string(name));
+    if (d->safety == Safety::Partial && safety_ == Safety::Safe)
+      throw KernelError("a safe declaration uses the partial " + ex_.name_to_string(name));
+    for (Idx l : x_.const_levels(e)) check_level(l);
+  }
   return x_.instantiate_lparams(d->type, d->lparams, x_.const_levels(e), lv_);
 }
 
-Idx TypeChecker::infer_app(Idx e) {
-  const Idx f_type = ensure_pi(infer(x_.app_fn(e)));
+Idx TypeChecker::infer_app(Idx e, bool infer_only) {
+  const Idx f_type = ensure_pi(infer_type_core(x_.app_fn(e), infer_only));
+  if (!infer_only) {
+    // `f a` is well typed when the type of a is the domain of f.
+    const Idx a_type = infer_type_core(x_.app_arg(e), false);
+    if (!is_def_eq(a_type, x_.binding_domain(f_type))) throw KernelError("application type mismatch");
+  }
   // The result type is the codomain with the argument put in for the bound
   // variable. The argument is closed, as `instantiate` requires.
   return x_.instantiate(x_.binding_body(f_type), x_.app_arg(e));
 }
 
-Idx TypeChecker::infer_lambda(Idx e) {
+Idx TypeChecker::infer_lambda(Idx e, bool infer_only) {
   const auto [name, domain, body, info] = x_.binder_of(e);
+  // The domain must be a type. Check it before x : domain is made.
+  if (!infer_only) ensure_sort(infer_type_core(domain, false));
   // Open the body with a fresh `x : A`, find the body's type B, then close B
   // over x again: that gives `(x : A) → B`.
   const Idx x = x_.push_local(name, domain);
-  const Idx body_type = infer(x_.instantiate(body, x));
+  const Idx body_type = infer_type_core(x_.instantiate(body, x), infer_only);
   return x_.binder(ExprKind::Pi, name, domain, x_.abstract(body_type, x), info);
 }
 
-Idx TypeChecker::infer_pi(Idx e) {
+Idx TypeChecker::infer_pi(Idx e, bool infer_only) {
   const auto [name, domain, body, info] = x_.binder_of(e);
-  const Idx u = ensure_sort(infer(domain));
+  const Idx u = ensure_sort(infer_type_core(domain, infer_only));
   const Idx x = x_.push_local(name, domain);
-  const Idx v = ensure_sort(infer(x_.instantiate(body, x)));
+  const Idx v = ensure_sort(infer_type_core(x_.instantiate(body, x), infer_only));
   return x_.sort(lv_.imax(u, v));
 }
 
@@ -69,10 +112,10 @@ Idx TypeChecker::infer_pi(Idx e) {
 // When S is a proposition, p is a proof and carries no data, so only fields
 // that are themselves proofs may be taken out of it. Otherwise a projection
 // could tell two proofs of S apart, and proof irrelevance says it cannot.
-Idx TypeChecker::infer_proj(Idx e) {
+Idx TypeChecker::infer_proj(Idx e, bool infer_only) {
   const Idx sname = x_.proj_sname(e), p = x_.proj_expr(e);
   const uint32_t idx = x_.proj_idx(e);
-  const Idx type = whnf(infer(p));
+  const Idx type = whnf(infer_type_core(p, infer_only));
   const Idx I = x_.get_app_fn(type);
   const std::vector<Idx> args = x_.get_app_args(type);
   auto invalid = [&] { return KernelError("invalid projection " + ex_.name_to_string(sname) + "." + std::to_string(idx)); };
