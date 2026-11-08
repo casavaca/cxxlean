@@ -37,31 +37,59 @@
 //
 // --- Universes: which fields a type may hold -------------------------------
 //
-// Think of a universe as a list of its members:
+// Step 0. A universe is a list of its members:
 //
 //   Prop:    True, False, 1 = 1, …
 //   Type:    Nat, Bool, List Nat, Nat → Nat, …
 //   Type 1:  Type, Nat → Type, List Type, …
 //
-// Type is not in its own list; it is in the list of Type 1. Declaring
-// `inductive I : Type` puts I in the list of Type, so the type of every
-// field of every constructor must be in that list too, or in a lower one.
-// For `inductive I : Type`:
+// Type is not in its own list; it is in the list of Type 1. (That is the
+// Sort rule, Sort k : Sort (k+1): infer puts each Sort one list up.)
+//
+// Step 1. Write out a constructor's full type, with every binder Lean added
+// for you. The first numParams binders are the parameters; the rest are the
+// fields, what a value built by this constructor holds.
+//
+//   inductive H : Type → Bool → Type     -- no parameters
+//     | mk  : (β : Type) → H β true
+//     | nat : H Nat false
+//
+//   H.mk : (β : Type) → H β true          -- one field, β
+//
+//   inductive List (α : Type) : Type     -- one parameter, α
+//   List.cons : {α : Type} →              -- parameter: not a field
+//               (h : α) → (t : List α) →  -- two fields
+//               List α
+//
+// Step 2. For each field (x : A), find the list A is in: infer the type of
+// A, which is some Sort.
+//
+//   List.cons   (h : α)     α : Type      in Type's list
+//               (t : List α) List α : Type in Type's list
+//   H.mk        (β : Type)  Type : Type 1  in Type 1's list
+//
+// Step 3. Compare with the list I is declared in. `inductive I : Type` puts
+// I in Type's list, so the type of each field must be in that list too, or
+// in a lower one. List passes; H fails, as Type is only in Type 1's list.
+// Declared as `H : Type → Bool → Type 1`, it would pass.
+//
+// More fields, for `inductive I : Type`:
 //
 //   (f : Nat → Nat)     Nat → Nat is in Type's list: fine
 //   (xs : List Bool)    List Bool is in Type's list: fine
 //   (g : Bool → Type)   only in the list of Type 1: rejected
 //
-// Otherwise a value of I could hold any member of Type's list, I itself
-// included, and a list that holds itself gives Girard's paradox.
-//
-// The fields of a constructor are its binders after the parameters.
-// Parameters are given from outside and not stored, so `List α : Type` is
-// fine with α : Type. A field that is itself a type, (β : Type), is what
-// forces I up a level, to Type 1: its type, Type, is in Type 1's list.
+// Why. Without the rule, a value of I could hold any member of Type's list,
+// I itself included; a list that holds itself gives Girard's paradox. A
+// field that is itself a type, like β, is the case that forces I a level
+// up. A parameter does not: it is given from outside, not held.
 //
 // A proposition (I : Prop) may have fields of any type: Prop is
 // impredicative, as in the Pi rule with imax.
+//
+// In the code (check_constructors, next): step 1 is the walk down the
+// constructor's Pi, step 2 is ensure_type on each field's domain, step 3
+// compares levels with is_geq.
 //
 // --- The checks --------------------------------------------------------------
 //
