@@ -16,6 +16,8 @@
 //   Lam     b : B under x : A  gives  (fun x : A => b) : (x : A) → B
 //   Pi      A : Sort u, and B : Sort v under x : A,
 //           give  ((x : A) → B) : Sort (imax u v)
+//   Let     v : T, and b : B under x : T := v,
+//           give  (let x : T := v; b) : B[x := v]
 //   Proj    p : S params  gives  p.i : (type of field i of S.mk), with the
 //           parameters put in and earlier fields read off p (see infer_proj)
 #pragma once
@@ -86,6 +88,7 @@ class TypeChecker {
   Idx infer_lambda(Idx e, bool infer_only);
   Idx infer_pi(Idx e, bool infer_only);
   Idx infer_proj(Idx e, bool infer_only);
+  Idx infer_let(Idx e, bool infer_only);
   // Every universe parameter in `l` is one the declaration declares.
   void check_level(Idx l) const;
 

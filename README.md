@@ -5,18 +5,18 @@ ndjson files (format 3.1.x), aimed at the [Lean Kernel Arena](https://arena.lean
 The goal is to check large libraries such as Mathlib in little memory.
 
 Status: the checker checks axioms, definitions, theorems and opaques; it
-declines inductive types, Quot, let, literals and recursor reduction for now.
-On the arena test package: 65 correct, 0 wrong, 142 declined.
+declines inductive types, Quot, literals and recursor reduction for now.
+On the arena test package: 69 correct, 0 wrong, 138 declined.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Read the ndjson export into flat tables; ids defined before use, no duplicate names | done |
-| M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done except let: infer with checks, whnf (beta, delta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
+| M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done: infer with checks, whnf (beta, delta, zeta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
 | M2 | Inductive types (generate the recursor and compare), Quot | |
 | M3 | Nat / String literals, nested inductives | |
 | M4 | Speed and memory | |
 
-Next: let (zeta), then M2. Iota and literals come with M2 / M3. The other whnf rules
+Next: M2. Literals come with M3. The other whnf rules
 (zeta, projections, iota) come with let, structures and inductives.
 
 ## Build and run

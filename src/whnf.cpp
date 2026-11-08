@@ -10,7 +10,7 @@
 //   beta   (fun x => b) a   ⇒  b[x := a]
 //   delta  c.{us}           ⇒  the value of c, with its universe parameters
 //                              set to us (only for `def` and `theorem`)
-//   zeta   let x := v; b    ⇒  b[x := v]                     (not yet)
+//   zeta   let x := v; b    ⇒  b[x := v], and a let variable x ⇒ v
 //   proj   (S.mk a b).1     ⇒  a     (`.1` is field 0 of the structure S)
 //   iota   a recursor applied to a constructor ⇒ the matching rule (not yet)
 //
@@ -44,10 +44,16 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
       return r == kNone ? e : whnf_core(r, cheap_proj);
     }
     case ExprKind::MData: return whnf_core(x_.mdata_expr(e), cheap_proj);
-    case ExprKind::Let: throw NotImplemented("whnf: let (zeta)");
+    case ExprKind::Let:  // zeta. The value is closed, as `instantiate` requires.
+      return whnf_core(x_.instantiate(x_.let_body(e), x_.let_value(e)), cheap_proj);
+    case ExprKind::FVar: {
+      // zeta for a variable made by infer_let: it stands for its value.
+      const Idx value = x_.local(e).value;
+      return value == kNone ? e : whnf_core(value, cheap_proj);
+    }
     default:
-      // Sort, Pi, Lam, Const, FVar, BVar and literals are already in whnf as
-      // far as whnf_core goes. A Const may still unfold: that is delta, below.
+      // Sort, Pi, Lam, Const, BVar and literals are already in whnf as far
+      // as whnf_core goes. A Const may still unfold: that is delta, below.
       return e;
   }
 }
@@ -121,7 +127,6 @@ Idx TypeChecker::whnf(Idx e) {
     case ExprKind::Sort:
     case ExprKind::Pi:
     case ExprKind::Lam:
-    case ExprKind::FVar:
     case ExprKind::BVar:
     case ExprKind::NatLit:
     case ExprKind::StrLit: return e;  // nothing to do, and not worth a cache entry

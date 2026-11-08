@@ -262,6 +262,23 @@ int main() {
   check(decl_rejected("bad5", DeclKind::Def, {}, prop, lam(p, p)), "fun (a : P) => P has type P → Prop, not Prop");
   check(decl_rejected("bad6", DeclKind::Def, {}, pi(prop, prop), lam(h, h)), "fun (x : h) => …: h is a proof, not a type");
 
+  // --- let -------------------------------------------------------------------
+  // let x : Prop := P; x
+  const Idx let_x = x.let(anon, prop, p, x.bvar(0));
+  check(same(ex, tc.infer(let_x), prop), "(let x : Prop := P; x) : Prop");
+  check(same(ex, tc.whnf(let_x), p), "let x : Prop := P; x  ⇒  P: zeta");
+  check(tc.is_def_eq(let_x, p), "let x : Prop := P; x ≡ P");
+  // let A : Type := Prop; (fun (a : A) => a) P. To apply the function to P,
+  // the checker must see that A is Prop: the let variable unfolds to its value.
+  const Idx let_A = x.let(anon, type, prop, x.app(lam(x.bvar(0), x.bvar(0)), p));
+  check(decl_ok("goodLet", DeclKind::Def, {}, prop, let_A), "def goodLet : Prop := let A : Type := Prop; (fun (a : A) => a) P");
+  // The body's type mentions the let variable: let A : Type := Prop; fun (a : A) => a
+  // has type A → A with A := Prop put back, so Prop → Prop.
+  const Idx let_fn = x.let(anon, type, prop, lam(x.bvar(0), x.bvar(0)));
+  check(tc.is_def_eq(tc.infer(let_fn), pi(prop, prop)), "(let A := Prop; fun (a : A) => a) : Prop → Prop");
+  check(decl_rejected("badLet", DeclKind::Def, {}, prop, x.let(anon, prop, prop, x.bvar(0))),
+        "let x : Prop := Prop: Prop is not a proposition");
+
   // A declaration may only use the ones before it. Add `early := Later`,
   // then `Later`, then check `early`.
   // add_decl makes one new name per call, so Later's will be the second next.

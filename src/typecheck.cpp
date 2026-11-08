@@ -19,12 +19,13 @@ Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
     case ExprKind::Lam: t = infer_lambda(e, infer_only); break;
     case ExprKind::Pi: t = infer_pi(e, infer_only); break;
     case ExprKind::Proj: t = infer_proj(e, infer_only); break;
+    case ExprKind::Let: t = infer_let(e, infer_only); break;
     case ExprKind::MData: t = infer_type_core(x_.mdata_expr(e), infer_only); break;
     case ExprKind::BVar:
       // Binders are opened with FVars before the checker goes under them, so
       // a bvar here is not bound by anything.
       throw KernelError("loose bound variable #" + std::to_string(x_.bvar_idx(e)));
-    default: throw NotImplemented("infer: let and literals");
+    default: throw NotImplemented("infer: literals");
   }
   return cache[e] = t;
 }
@@ -98,6 +99,23 @@ Idx TypeChecker::infer_pi(Idx e, bool infer_only) {
   const Idx x = x_.push_local(name, domain);
   const Idx v = ensure_sort(infer_type_core(x_.instantiate(body, x), infer_only));
   return x_.sort(lv_.imax(u, v));
+}
+
+// `let x : T := v; b`. Like a lambda applied at once, `(fun x : T => b) v`,
+// except that inside b, x is known to be v: the body may rely on it, and
+// whnf replaces x by v when it needs to (zeta). So open the body with a let
+// variable that carries its value. The body's type B may mention x; put v
+// back in for it, which gives B[x := v].
+Idx TypeChecker::infer_let(Idx e, bool infer_only) {
+  const Idx name = x_.let_name(e), type = x_.let_type(e), value = x_.let_value(e);
+  if (!infer_only) {
+    ensure_sort(infer_type_core(type, false));  // T is a type
+    if (!is_def_eq(infer_type_core(value, false), type))  // v : T
+      throw KernelError("let: the value's type does not match the declared type");
+  }
+  const Idx x = x_.push_local(name, type, value);
+  const Idx body_type = infer_type_core(x_.instantiate(x_.let_body(e), x), infer_only);
+  return x_.instantiate(x_.abstract(body_type, x), value);
 }
 
 // `p.i`, where p : S a₁ … aₙ and S is a structure with constructor

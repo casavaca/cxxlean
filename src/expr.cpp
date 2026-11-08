@@ -29,6 +29,10 @@ Idx Exprs::binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi) {
 
 Idx Exprs::proj(Idx sname, uint32_t idx, Idx e) { return push({ExprKind::Proj, BinderInfo::Default, sname, idx, e}); }
 
+Idx Exprs::let(Idx name, Idx type, Idx value, Idx body) {
+  return push({ExprKind::Let, BinderInfo::Default, name, type, value, body});
+}
+
 Idx Exprs::push_local(Idx name, Idx type, Idx value) {
   locals_.push_back(Local{name, type, value});
   return fvar(static_cast<Idx>(locals_.size() - 1));
