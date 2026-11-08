@@ -4,65 +4,62 @@ namespace cxxlean {
 
 Idx TypeChecker::infer(Idx e) {
   if (auto it = infer_cache_.find(e); it != infer_cache_.end()) return it->second;
-  const ExprNode n = x_[e];
   Idx t;
-  switch (n.kind) {
-    case ExprKind::Sort: t = x_.sort(lv_.succ(n.a)); break;
+  switch (x_.kind(e)) {
+    case ExprKind::Sort: t = x_.sort(lv_.succ(x_.sort_level(e))); break;
     case ExprKind::Const: t = infer_const(e); break;
     case ExprKind::FVar: t = x_.local(e).type; break;
     case ExprKind::App: t = infer_app(e); break;
     case ExprKind::Lam: t = infer_lambda(e); break;
     case ExprKind::Pi: t = infer_pi(e); break;
-    case ExprKind::MData: t = infer(n.a); break;
+    case ExprKind::MData: t = infer(x_.mdata_expr(e)); break;
     case ExprKind::BVar:
       // Binders are opened with FVars before the checker goes under them, so
       // a bvar here is not bound by anything.
-      throw KernelError("loose bound variable #" + std::to_string(n.a));
+      throw KernelError("loose bound variable #" + std::to_string(x_.bvar_idx(e)));
     default: throw NotImplemented("infer: let, literals and projections");
   }
   return infer_cache_[e] = t;
 }
 
 Idx TypeChecker::infer_const(Idx e) {
-  const ExprNode n = x_[e];
-  const Decl* found = find_decl(n.a);
-  if (!found) throw KernelError("unknown constant " + ex_.name_to_string(n.a));
-  const Decl& d = *found;
-  if (d.lparams.size() != n.c)
-    throw KernelError(ex_.name_to_string(n.a) + " expects " + std::to_string(d.lparams.size()) +
-                      " universe levels, got " + std::to_string(n.c));
-  return x_.instantiate_lparams(d.type, d.lparams, x_.const_levels(e), lv_);
+  const Idx name = x_.const_name(e);
+  const Decl* d = find_decl(name);
+  if (!d) throw KernelError("unknown constant " + ex_.name_to_string(name));
+  if (d->lparams.size() != x_.const_num_levels(e))
+    throw KernelError(ex_.name_to_string(name) + " expects " + std::to_string(d->lparams.size()) +
+                      " universe levels, got " + std::to_string(x_.const_num_levels(e)));
+  return x_.instantiate_lparams(d->type, d->lparams, x_.const_levels(e), lv_);
 }
 
 Idx TypeChecker::infer_app(Idx e) {
-  const ExprNode n = x_[e];  // a = function, b = argument
-  const ExprNode pi = x_[ensure_pi(infer(n.a))];
+  const Idx f_type = ensure_pi(infer(x_.app_fn(e)));
   // The result type is the codomain with the argument put in for the bound
   // variable. The argument is closed, as `instantiate` requires.
-  return x_.instantiate(pi.c, n.b);
+  return x_.instantiate(x_.binding_body(f_type), x_.app_arg(e));
 }
 
 Idx TypeChecker::infer_lambda(Idx e) {
-  const ExprNode n = x_[e];  // a = name, b = binder type, c = body
+  const auto [name, domain, body, info] = x_.binder_of(e);
   // Open the body with a fresh `x : A`, find the body's type B, then close B
   // over x again: that gives `(x : A) → B`.
-  const Idx x = x_.push_local(n.a, n.b);
-  const Idx body_type = infer(x_.instantiate(n.c, x));
-  return x_.binder(ExprKind::Pi, n.a, n.b, x_.abstract(body_type, x), n.bi);
+  const Idx x = x_.push_local(name, domain);
+  const Idx body_type = infer(x_.instantiate(body, x));
+  return x_.binder(ExprKind::Pi, name, domain, x_.abstract(body_type, x), info);
 }
 
 Idx TypeChecker::infer_pi(Idx e) {
-  const ExprNode n = x_[e];
-  const Idx u = ensure_sort(infer(n.b));
-  const Idx x = x_.push_local(n.a, n.b);
-  const Idx v = ensure_sort(infer(x_.instantiate(n.c, x)));
+  const auto [name, domain, body, info] = x_.binder_of(e);
+  const Idx u = ensure_sort(infer(domain));
+  const Idx x = x_.push_local(name, domain);
+  const Idx v = ensure_sort(infer(x_.instantiate(body, x)));
   return x_.sort(lv_.imax(u, v));
 }
 
 Idx TypeChecker::ensure_sort(Idx t) {
-  if (x_.kind(t) == ExprKind::Sort) return x_[t].a;  // the common case, no work
+  if (x_.kind(t) == ExprKind::Sort) return x_.sort_level(t);  // the common case, no work
   const Idx r = whnf(t);
-  if (x_.kind(r) == ExprKind::Sort) return x_[r].a;
+  if (x_.kind(r) == ExprKind::Sort) return x_.sort_level(r);
   throw KernelError("type expected");
 }
 

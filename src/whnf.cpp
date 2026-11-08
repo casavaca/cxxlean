@@ -27,19 +27,19 @@
 namespace cxxlean {
 
 Idx TypeChecker::whnf_core(Idx e) {
-  const ExprNode n = x_[e];
-  switch (n.kind) {
+  switch (x_.kind(e)) {
     case ExprKind::App: {
+      const Idx fn = x_.app_fn(e), arg = x_.app_arg(e);
       // Put the function in whnf first: in `(f a) b` the lambda that `b`
       // goes into may only appear after `f a` is reduced.
-      const Idx f = whnf_core(n.a);
+      const Idx f = whnf_core(fn);
       if (x_.kind(f) == ExprKind::Lam) {
         // beta. The argument is closed, as `instantiate` requires.
-        return whnf_core(x_.instantiate(x_[f].c, n.b));
+        return whnf_core(x_.instantiate(x_.binding_body(f), arg));
       }
-      return f == n.a ? e : x_.app(f, n.b);
+      return f == fn ? e : x_.app(f, arg);
     }
-    case ExprKind::MData: return whnf_core(n.a);
+    case ExprKind::MData: return whnf_core(x_.mdata_expr(e));
     case ExprKind::Let: throw NotImplemented("whnf: let (zeta)");
     case ExprKind::Proj: throw NotImplemented("whnf: projections");
     default:
@@ -54,13 +54,13 @@ Idx TypeChecker::whnf_core(Idx e) {
 const Decl* TypeChecker::is_delta(Idx e) const {
   const Idx f = x_.get_app_fn(e);
   if (x_.kind(f) != ExprKind::Const) return nullptr;
-  const Decl* found = find_decl(x_[f].a);
+  const Decl* found = find_decl(x_.const_name(f));
   if (!found) return nullptr;
   const Decl& d = *found;
   // Axioms, inductive types, constructors and recursors have no value to
   // unfold. `opaque` has one, but promises never to unfold it.
   if (d.kind != DeclKind::Def && d.kind != DeclKind::Thm) return nullptr;
-  if (d.lparams.size() != x_[f].c) return nullptr;  // infer rejects this case
+  if (d.lparams.size() != x_.const_num_levels(f)) return nullptr;  // infer rejects this case
   return &d;
 }
 
@@ -68,10 +68,9 @@ const Decl* TypeChecker::is_delta(Idx e) const {
 // `c a b` becomes `v a b`, where `v` is the value of `c`. Returns kNone when
 // is_delta says no.
 Idx TypeChecker::unfold_definition(Idx e) {
-  const ExprNode n = x_[e];
-  if (n.kind == ExprKind::App) {
-    const Idx f = unfold_definition(n.a);
-    return f == kNone ? kNone : x_.app(f, n.b);
+  if (x_.kind(e) == ExprKind::App) {
+    const Idx f = unfold_definition(x_.app_fn(e));
+    return f == kNone ? kNone : x_.app(f, x_.app_arg(e));
   }
   const Decl* d = is_delta(e);
   if (!d) return kNone;
@@ -85,7 +84,7 @@ Idx TypeChecker::unfold_definition(Idx e) {
 void TypeChecker::decline_if_stuck(Idx e) const {
   const Idx f = x_.get_app_fn(e);
   if (f == e || x_.kind(f) != ExprKind::Const) return;
-  const Decl* found = find_decl(x_[f].a);
+  const Decl* found = find_decl(x_.const_name(f));
   if (!found) return;
   const Decl& d = *found;
   if (d.kind == DeclKind::Rec) throw NotImplemented("whnf: recursors (iota)");

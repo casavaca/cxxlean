@@ -85,7 +85,7 @@ int main() {
   // Pi: (A : Prop) → A  :  Sort (imax 1 0)
   const Idx t = tc.infer(pi(prop, x.bvar(0)));
   check(x.kind(t) == ExprKind::Sort, "a Pi type is a Sort");
-  const LevelNode l = ex.levels[x[t].a];
+  const LevelNode l = ex.levels[x.sort_level(t)];
   check(l.kind == LevelKind::IMax && same_level(ex, l.a, lv.succ(Levels::zero())) && l.b == Levels::zero(),
         "its level is imax 1 0, built but not simplified");
 
@@ -173,7 +173,7 @@ int main() {
   check(tc.is_def_eq(x.app(lam(prop, x.bvar(0)), p), p), "(fun A => A) P ≡ P: beta");
   check(tc.is_def_eq(T, prop) && tc.is_def_eq(prop, T), "T ≡ Prop: delta, on either side");
   check(tc.is_def_eq(x.app(K, p), p), "K P ≡ P: delta, then beta");
-  check(tc.is_def_eq(x.app(K, p), x.app(x.constant(x[K].a, {}), p)),
+  check(tc.is_def_eq(x.app(K, p), x.app(x.constant(x.const_name(K), {}), p)),
         "K P ≡ K P built twice: same head, equal arguments");
   check(!tc.is_def_eq(x.app(K, p), x.app(K, q)), "K P ≢ K Q");
   check(tc.is_def_eq(pi(T, T), pi(prop, prop)), "T → T ≡ Prop → Prop: binder domains and bodies");

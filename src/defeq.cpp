@@ -73,23 +73,23 @@ bool TypeChecker::is_def_eq(Idx t, Idx s) {
 // The cases that need no computation. Undef: this test cannot tell.
 TypeChecker::LBool TypeChecker::quick_is_def_eq(Idx t, Idx s) {
   if (t == s) return LBool::True;
-  const ExprNode m = x_[t], n = x_[s];
-  if (m.kind != n.kind) return LBool::Undef;
+  const ExprKind k = x_.kind(t);
+  if (k != x_.kind(s)) return LBool::Undef;
   auto lbool = [](bool b) { return b ? LBool::True : LBool::False; };
-  switch (m.kind) {
+  switch (k) {
     case ExprKind::Lam:
     case ExprKind::Pi: return lbool(is_def_eq_binding(t, s));
-    case ExprKind::Sort: return lbool(lv_.is_equivalent(m.a, n.a));
-    case ExprKind::MData: return lbool(is_def_eq(m.a, n.a));
-    case ExprKind::NatLit: return lbool(ex_.nat_lits[m.a] == ex_.nat_lits[n.a]);
-    case ExprKind::StrLit: return lbool(ex_.strings[m.a] == ex_.strings[n.a]);
+    case ExprKind::Sort: return lbool(lv_.is_equivalent(x_.sort_level(t), x_.sort_level(s)));
+    case ExprKind::MData: return lbool(is_def_eq(x_.mdata_expr(t), x_.mdata_expr(s)));
+    case ExprKind::NatLit:
+    case ExprKind::StrLit: return lbool(x_.lit_value(t) == x_.lit_value(s));
     // The official kernel starts with a structural `t == s`, which its hashes
     // make cheap. Without hashes we only catch the two leaf cases here; equal
     // compound terms are found by congruence later.
     case ExprKind::Const:
-      if (m.a == n.a && is_def_eq_levels(t, s)) return LBool::True;
+      if (x_.const_name(t) == x_.const_name(s) && is_def_eq_levels(t, s)) return LBool::True;
       return LBool::Undef;
-    case ExprKind::FVar: return m.a == n.a ? LBool::True : LBool::Undef;
+    case ExprKind::FVar: return x_.fvar_id(t) == x_.fvar_id(s) ? LBool::True : LBool::Undef;
     default: return LBool::Undef;
   }
 }
@@ -97,12 +97,12 @@ TypeChecker::LBool TypeChecker::quick_is_def_eq(Idx t, Idx s) {
 // `(x : A) → B ≡ (x : A') → B'`: A ≡ A', then B ≡ B' with a fresh x : A' put
 // in for the bound variable on both sides. Lambdas the same way.
 bool TypeChecker::is_def_eq_binding(Idx t, Idx s) {
-  const ExprNode m = x_[t], n = x_[s];
-  if (!is_def_eq(m.b, n.b)) return false;
+  const Exprs::Binder bt = x_.binder_of(t), bs = x_.binder_of(s);
+  if (!is_def_eq(bt.domain, bs.domain)) return false;
   // A body without loose bvars does not use its variable: compare it as is.
-  if (x_.loose_bvar_range(m.c) == 0 && x_.loose_bvar_range(n.c) == 0) return is_def_eq(m.c, n.c);
-  const Idx x = x_.push_local(n.a, n.b);
-  return is_def_eq(x_.instantiate(m.c, x), x_.instantiate(n.c, x));
+  if (x_.loose_bvar_range(bt.body) == 0 && x_.loose_bvar_range(bs.body) == 0) return is_def_eq(bt.body, bs.body);
+  const Idx x = x_.push_local(bs.name, bs.domain);
+  return is_def_eq(x_.instantiate(bt.body, x), x_.instantiate(bs.body, x));
 }
 
 // The universe arguments of two constants, pairwise equivalent.
@@ -117,10 +117,9 @@ bool TypeChecker::is_def_eq_levels(Idx t_fn, Idx s_fn) {
 // The arguments of two applications pairwise equal, ignoring the functions.
 bool TypeChecker::is_def_eq_args(Idx t, Idx s) {
   while (x_.kind(t) == ExprKind::App && x_.kind(s) == ExprKind::App) {
-    const ExprNode m = x_[t], n = x_[s];
-    if (!is_def_eq(m.b, n.b)) return false;
-    t = m.a;
-    s = n.a;
+    if (!is_def_eq(x_.app_arg(t), x_.app_arg(s))) return false;
+    t = x_.app_fn(t);
+    s = x_.app_fn(s);
   }
   return x_.kind(t) != ExprKind::App && x_.kind(s) != ExprKind::App;
 }
@@ -151,8 +150,9 @@ bool TypeChecker::try_eta_expansion_core(Idx t, Idx s) {
   if (x_.kind(t) != ExprKind::Lam || x_.kind(s) == ExprKind::Lam) return false;
   const Idx s_type = whnf(infer(s));
   if (x_.kind(s_type) != ExprKind::Pi) return false;
-  const ExprNode p = x_[s_type];
-  return is_def_eq(t, x_.binder(ExprKind::Lam, p.a, p.b, x_.app(s, x_.bvar(0)), p.bi));
+  const auto [name, domain, body, info] = x_.binder_of(s_type);
+  // fun (x : domain) => s x
+  return is_def_eq(t, x_.binder(ExprKind::Lam, name, domain, x_.app(s, x_.bvar(0)), info));
 }
 
 // Unit eta: a structure with no fields has exactly one element, so any two
@@ -161,7 +161,7 @@ bool TypeChecker::is_def_eq_unit_like(Idx t, Idx s) {
   const Idx t_type = whnf(infer(t));
   const Idx f = x_.get_app_fn(t_type);
   if (x_.kind(f) != ExprKind::Const) return false;
-  const Decl* I = find_decl(x_[f].a);
+  const Decl* I = find_decl(x_.const_name(f));
   if (!I || !is_non_rec_structure(*I)) return false;
   const Decl* ctor = find_decl(I->ctors[0]);
   if (!ctor || ctor->num_fields != 0) return false;
@@ -173,7 +173,7 @@ bool TypeChecker::is_def_eq_unit_like(Idx t, Idx s) {
 bool TypeChecker::is_structure_mk(Idx e) const {
   const Idx f = x_.get_app_fn(e);
   if (x_.kind(f) != ExprKind::Const) return false;
-  const Decl* ctor = find_decl(x_[f].a);
+  const Decl* ctor = find_decl(x_.const_name(f));
   if (!ctor || ctor->kind != DeclKind::Ctor) return false;
   const Decl* I = find_decl(ctor->induct);
   return I && is_non_rec_structure(*I) && x_.get_app_args(e).size() == ctor->num_params + ctor->num_fields;
@@ -247,10 +247,11 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
   if (r != LBool::Undef) return r == LBool::True;
 
   // Neither side unfolds any further. Compare them piece by piece.
-  const ExprNode m = x_[t_n], n = x_[s_n];
-  if (m.kind == ExprKind::Const && n.kind == ExprKind::Const && m.a == n.a && is_def_eq_levels(t_n, s_n))
+  const ExprKind tk = x_.kind(t_n), sk = x_.kind(s_n);
+  if (tk == ExprKind::Const && sk == ExprKind::Const && x_.const_name(t_n) == x_.const_name(s_n) &&
+      is_def_eq_levels(t_n, s_n))
     return true;
-  if (m.kind == ExprKind::FVar && n.kind == ExprKind::FVar && m.a == n.a) return true;
+  if (tk == ExprKind::FVar && sk == ExprKind::FVar && x_.fvar_id(t_n) == x_.fvar_id(s_n)) return true;
   if (is_def_eq_app(t_n, s_n)) return true;
   if (try_eta_expansion(t_n, s_n)) return true;
   if (is_def_eq_unit_like(t_n, s_n)) return true;
@@ -258,7 +259,7 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
   // About to answer "different". Decline when a missing rule could still
   // make the two equal.
   if (is_structure_mk(t_n) != is_structure_mk(s_n)) throw NotImplemented("def eq: structure eta");
-  if (is_lit(m.kind) || is_lit(n.kind)) throw NotImplemented("def eq: literals");
+  if (is_lit(tk) || is_lit(sk)) throw NotImplemented("def eq: literals");
   decline_if_stuck(t_n);
   decline_if_stuck(s_n);
   if (!irrel_unknown.empty()) throw NotImplemented(irrel_unknown);

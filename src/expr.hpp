@@ -36,12 +36,46 @@ class Exprs {
   // that export ids and new nodes live side by side.
   explicit Exprs(Export& ex) : ex_(ex) {}
 
+  // The raw node, for code that treats the fields a, b, c, d by position.
   const ExprNode& operator[](Idx e) const { return ex_.exprs[e]; }
   ExprKind kind(Idx e) const { return ex_.exprs[e].kind; }
+
+  // --- reading fields by name ----------------------------------------------
+  // The official kernel's names. Each call reads the table afresh and returns
+  // a value, so it stays right after new nodes are appended.
+  uint32_t bvar_idx(Idx e) const { return ex_.exprs[e].a; }
+  Idx fvar_id(Idx e) const { return ex_.exprs[e].a; }  // index into the local context
+  Idx sort_level(Idx e) const { return ex_.exprs[e].a; }
+  Idx const_name(Idx e) const { return ex_.exprs[e].a; }
+  uint32_t const_num_levels(Idx e) const { return ex_.exprs[e].c; }
+  Idx app_fn(Idx e) const { return ex_.exprs[e].a; }
+  Idx app_arg(Idx e) const { return ex_.exprs[e].b; }
+  Idx binding_name(Idx e) const { return ex_.exprs[e].a; }
+  Idx binding_domain(Idx e) const { return ex_.exprs[e].b; }
+  Idx binding_body(Idx e) const { return ex_.exprs[e].c; }
+  BinderInfo binding_info(Idx e) const { return ex_.exprs[e].bi; }
+  Idx mdata_expr(Idx e) const { return ex_.exprs[e].a; }
+  // The digits of a NatLit, or the text of a StrLit.
+  const std::string& lit_value(Idx e) const {
+    const ExprNode& n = ex_.exprs[e];
+    return n.kind == ExprKind::NatLit ? ex_.nat_lits[n.a] : ex_.strings[n.a];
+  }
+
+  // All fields of a Lam or Pi at once:
+  //   const auto [name, domain, body, info] = x.binder_of(e);
+  struct Binder {
+    Idx name, domain, body;
+    BinderInfo info;
+  };
+  Binder binder_of(Idx e) const {
+    const ExprNode& n = ex_.exprs[e];
+    return {n.a, n.b, n.c, n.bi};
+  }
+
   // `f a b c` is a spine of binary App nodes, `((f a) b) c`. These give the
   // function at its head, `f`, and the arguments in order, `[a, b, c]`.
   Idx get_app_fn(Idx e) const {
-    while (kind(e) == ExprKind::App) e = ex_.exprs[e].a;
+    while (kind(e) == ExprKind::App) e = app_fn(e);
     return e;
   }
   std::vector<Idx> get_app_args(Idx e) const;
@@ -62,7 +96,7 @@ class Exprs {
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.
   Idx push_local(Idx name, Idx type, Idx value = kNone);
-  const Local& local(Idx fvar_node) const { return locals_[ex_.exprs[fvar_node].a]; }
+  const Local& local(Idx fvar_node) const { return locals_[fvar_id(fvar_node)]; }
 
   // --- variables -----------------------------------------------------------
   // 1 + the largest index of a bvar that is not bound inside `e`; 0 if `e`
