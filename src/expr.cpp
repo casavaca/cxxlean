@@ -305,6 +305,122 @@ void Exprs::truncate(const Mark& m) {
   equal_.clear();
 }
 
+namespace {
+// The children of a node: the fields that are nodes themselves.
+int children(const ExprNode& n, Idx out[3]) {
+  switch (n.kind) {
+    case ExprKind::App: out[0] = n.a, out[1] = n.b; return 2;
+    case ExprKind::Lam:
+    case ExprKind::Pi: out[0] = n.b, out[1] = n.c; return 2;
+    case ExprKind::Let: out[0] = n.b, out[1] = n.c, out[2] = n.d; return 3;
+    case ExprKind::Proj: out[0] = n.c; return 1;
+    case ExprKind::MData: out[0] = n.a; return 1;
+    default: return 0;
+  }
+}
+void set_children(ExprNode& n, const Idx in[3]) {
+  switch (n.kind) {
+    case ExprKind::App: n.a = in[0], n.b = in[1]; break;
+    case ExprKind::Lam:
+    case ExprKind::Pi: n.b = in[0], n.c = in[1]; break;
+    case ExprKind::Let: n.b = in[0], n.c = in[1], n.d = in[2]; break;
+    case ExprKind::Proj: n.c = in[0]; break;
+    case ExprKind::MData: n.a = in[0]; break;
+    default: break;
+  }
+}
+}  // namespace
+
+// A node is made after its children, so it has a larger Idx than they do.
+// Hence (1) only nodes at or past the mark need walking, and (2) copying the
+// kept nodes in Idx order copies every child before its parent.
+bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& moved) {
+  const Idx base = static_cast<Idx>(m.exprs);
+  const size_t end = ex_.exprs.size();
+  moved.base_ = base;
+  moved.kept_.assign((end - base + 63) / 64, 0);
+
+  // 1. Mark what the roots reach.
+  std::vector<Idx> todo;
+  for (Idx* r : roots) todo.push_back(*r);
+  while (!todo.empty()) {
+    const Idx e = todo.back();
+    todo.pop_back();
+    if (e < base) continue;
+    uint64_t& w = moved.kept_[(e - base) / 64];
+    const uint64_t bit = uint64_t{1} << ((e - base) % 64);
+    if (w & bit) continue;
+    w |= bit;
+    const ExprNode& n = ex_.exprs[e];
+    if (n.kind == ExprKind::FVar && n.a >= m.locals) return false;
+    Idx c[3];
+    for (int i = 0, k = children(n, c); i < k; ++i) todo.push_back(c[i]);
+  }
+  moved.rank_.resize(moved.kept_.size());
+  uint32_t count = 0;
+  for (size_t w = 0; w < moved.kept_.size(); ++w) {
+    moved.rank_[w] = count;
+    count += static_cast<uint32_t>(__builtin_popcountll(moved.kept_[w]));
+  }
+
+  // 2. Copy the kept nodes out, with what their side tables hold.
+  std::vector<ExprNode> kept;
+  std::vector<Idx> kept_levels;
+  std::vector<std::string> kept_digits;
+  kept.reserve(count);
+  for (Idx e = base; e < end; ++e) {
+    if (moved(e) == kNone) continue;
+    ExprNode n = ex_.exprs[e];
+    if (n.kind == ExprKind::Const) {
+      const Idx first = static_cast<Idx>(kept_levels.size());
+      kept_levels.insert(kept_levels.end(), ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c);
+      n.b = first;
+    } else if (n.kind == ExprKind::NatLit) {
+      kept_digits.push_back(ex_.nat_lits[n.a]);
+      n.a = static_cast<Idx>(kept_digits.size() - 1);
+    }
+    Idx c[3];
+    const int k = children(n, c);
+    for (int i = 0; i < k; ++i) c[i] = moved(c[i]);
+    set_children(n, c);
+    kept.push_back(n);
+  }
+
+  // 3. Take every node past the mark out of the hash-consing index, and drop
+  // them all.
+  for (size_t e = base; e < end; ++e) interned_.erase(node_hash(ex_.exprs[e]), static_cast<Idx>(e));
+  ex_.exprs.resize(base);
+  ex_.level_lists.resize(m.level_lists);
+  ex_.nat_lits.resize(m.nat_lits);
+  locals_.resize(m.locals);
+  if (loose_range_.size() > base) loose_range_.resize(base);
+  if (has_fvar_.size() > base) has_fvar_.resize(base);
+  if (struct_hash_.size() > base) struct_hash_.resize(base);
+
+  // 4. Put the kept nodes back, in the same order: node i lands at base + i.
+  for (ExprNode n : kept) {
+    if (n.kind == ExprKind::Const) {
+      const Idx first = static_cast<Idx>(ex_.level_lists.size());
+      ex_.level_lists.insert(ex_.level_lists.end(), kept_levels.begin() + n.b, kept_levels.begin() + n.b + n.c);
+      n.b = first;
+    } else if (n.kind == ExprKind::NatLit) {
+      ex_.nat_lits.push_back(std::move(kept_digits[n.a]));
+      n.a = static_cast<Idx>(ex_.nat_lits.size() - 1);
+    }
+    if (push(n) != ex_.exprs.size() - 1) throw std::logic_error("compact: a kept node was already there");
+  }
+
+  // 5. What points at nodes: the roots, and is_equal's memo.
+  for (Idx* r : roots) *r = moved(*r);
+  std::unordered_set<uint64_t> equal;
+  for (uint64_t key : equal_) {
+    const Idx a = moved(static_cast<Idx>(key >> 32)), b = moved(static_cast<Idx>(key));
+    if (a != kNone && b != kNone) equal.insert((uint64_t{a} << 32) | b);
+  }
+  equal_.swap(equal);
+  return true;
+}
+
 Idx Exprs::mk_app(Idx f, const std::vector<Idx>& args) {
   for (Idx a : args) f = app(f, a);
   return f;

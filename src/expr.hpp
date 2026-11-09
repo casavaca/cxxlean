@@ -233,6 +233,33 @@ class Exprs {
   // Making a node past this many in the table throws TooManyTerms.
   void set_limit(size_t n) { limit_ = n; }
 
+  // Where compact put the nodes made after its mark: an older node stays
+  // where it is, a kept one has moved down, a dropped one is gone (kNone).
+  // Kept nodes keep their order, so this never swaps two nodes.
+  class Relocation {
+   public:
+    Idx operator()(Idx e) const {
+      if (e < base_) return e;
+      const size_t i = e - base_;
+      if (i / 64 >= kept_.size()) return kNone;
+      const uint64_t bit = uint64_t{1} << (i % 64), w = kept_[i / 64];
+      if (!(w & bit)) return kNone;
+      return base_ + rank_[i / 64] + static_cast<Idx>(__builtin_popcountll(w & (bit - 1)));
+    }
+
+   private:
+    friend class Exprs;
+    Idx base_ = 0;
+    std::vector<uint64_t> kept_;  // bit i: node base_ + i is kept
+    std::vector<uint32_t> rank_;  // the number of kept nodes before word w
+  };
+  // Of the nodes made after `m`, keeps those the roots reach and drops the
+  // rest, the way truncate drops them all; the kept ones move down to fill
+  // the gap, and the roots are updated (TypeChecker::collect). False, with
+  // nothing changed, when a kept node is a variable made after m: its
+  // entry in the local context would have to stay too.
+  bool compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& moved);
+
   // --- universe parameters -------------------------------------------------
   // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every
   // Sort and every Const inside it. This is what using `List.{0}` does to the

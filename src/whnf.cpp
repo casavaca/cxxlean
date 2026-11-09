@@ -259,7 +259,9 @@ Idx TypeChecker::whnf(Idx e) {
   if (auto it = whnf_cache_.find(e); it != whnf_cache_.end()) return it->second;
 
   Idx t = e;
+  Region region = open_region();
   while (true) {
+    collect(region, {&t});  // collect.cpp
     t = whnf_core(t);
     if (const Idx v = reduce_nat(t); v != kNone) {  // Nat.succ 4 is 5
       t = v;

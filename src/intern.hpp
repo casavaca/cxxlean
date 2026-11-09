@@ -46,6 +46,27 @@ class Interner {
     place(h, idx);
   }
 
+  // Takes node `idx`, with hash `h`, out (Exprs::compact). Emptying its slot
+  // alone could cut a later node off from its own home slot, so the nodes
+  // after it in the run move back to fill the hole when they may (Knuth's
+  // Algorithm R for deletion with linear probing).
+  void erase(uint64_t h, Idx idx) {
+    const size_t mask = slots_.size() - 1;
+    size_t hole = h & mask;
+    while (!(slots_[hole].gen == gen_ && slots_[hole].idx == idx)) hole = (hole + 1) & mask;
+    for (size_t j = (hole + 1) & mask; slots_[j].gen == gen_; j = (j + 1) & mask) {
+      // The node at j may move to the hole if its home is not after the
+      // hole on the way to j (cyclically): it then still finds it.
+      const size_t home = slots_[j].hash & mask;
+      if (((j - home) & mask) >= ((j - hole) & mask)) {
+        slots_[hole] = slots_[j];
+        hole = j;
+      }
+    }
+    slots_[hole].gen = 0;  // gen_ is never 0: the slot is empty
+    --count_;
+  }
+
  private:
   struct Slot {
     uint64_t hash;

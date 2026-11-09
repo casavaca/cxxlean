@@ -19,6 +19,7 @@ add_library(cxxlean_core STATIC
   src/expr.cpp
   src/typecheck.cpp
   src/whnf.cpp
+  src/collect.cpp
   src/defeq.cpp
   src/decl.cpp
   src/inductive.cpp

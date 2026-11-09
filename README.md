@@ -9,10 +9,10 @@ inductive types (mutual and nested) with their constructors and recursors,
 and quotient types, and computes with recursors (iota), Quot.lift /
 Quot.ind and Nat / String literals, with GMP arithmetic for Nat functions
 whose fingerprint is Lean's own. Terms are hash-consed within a
-declaration. On the arena test package: 205 correct, 0 wrong, 1 declined,
-1 timeout (two magma perf tests: the official kernel itself takes 25 s and
-53 s; a declaration's terms are only freed when it is done). Init: every
-declaration checked, 62 s, 342 MB peak.
+declaration, and a long computation drops the terms it no longer uses as
+it goes. On the arena test package: 207 correct, 0 wrong, with a 300 s
+timeout (magma-list-deep-n36 takes 215 s, the official kernel 56 s). Init:
+every declaration checked, 50 s, 346 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|
@@ -20,7 +20,7 @@ declaration checked, 62 s, 342 MB peak.
 | M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done: infer with checks, whnf (beta, delta, zeta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
 | M2 | Inductive types (generate the recursor and compare), Quot | done: the types of a block (parameters, indices, universe), constructors (parameters, field universes, positivity, return type), recursors generated and compared with the export (large elimination, K, types, rules), iota (with K and structure eta); Quot (the four built-in types, Eq's shape, the rules of lift and ind) |
 | M3 | Nat / String literals, nested inductives | done: literals as constructors (infer, iota, projections, def eq), with Nat and String checked to be the usual ones; GMP arithmetic, trusted only for definitions whose fingerprint (SHA-256 over the dependency closure) is Lean's own, 4.34.1 and 4.35.0-rc4; nested inductive types as auxiliary members of the block, with the uniform-occurrence check |
-| M4 | Speed and memory | |
+| M4 | Speed and memory | in progress: garbage collection inside a declaration (whnf's loop keeps only what its term still uses) |
 
 Next: M4, speed and memory.
 

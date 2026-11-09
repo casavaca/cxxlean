@@ -22,6 +22,7 @@
 //           parameters put in and earlier fields read off p (see infer_proj)
 #pragma once
 
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -111,6 +112,20 @@ class TypeChecker {
 
   void check_decl_core(uint32_t i);
   static constexpr size_t kMaxDeclTerms = size_t{1} << 26;
+
+  // collect.cpp: dropping, in the middle of a long computation, the terms
+  // it no longer uses. A loop opens a Region on entry and calls collect at
+  // its head with the terms it holds; see collect.cpp for why that is safe.
+  struct Region {
+    Exprs::Mark mark;
+    size_t next;  // collect when the table reaches this size
+  };
+  Region open_region() const { return {x_.mark(), ex_.exprs.size() + kRegionMin}; }
+  void collect(Region& r, std::initializer_list<Idx*> roots) {
+    if (ex_.exprs.size() >= r.next) collect_core(r, roots);
+  }
+  void collect_core(Region& r, std::initializer_list<Idx*> roots);
+  static constexpr size_t kRegionMin = size_t{1} << 20;
 
   // inductive.cpp: checks the inductive block `block` of the export.
   // AddInductive, the official add_inductive_fn, does the work.

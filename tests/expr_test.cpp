@@ -1,4 +1,4 @@
-// Unit tests for instantiate / abstract.
+// Unit tests for instantiate / abstract, and for compact.
 #include <cstdio>
 #include <cstdlib>
 
@@ -67,6 +67,32 @@ int main() {
   check(x.loose_bvar_range(lam) == 1, "abstracted DAG has bvar 0 loose");
   x.instantiate(lam, a);
   check(ex.exprs.size() - before < 100, "a shared term is rewritten once per distinct node");
+
+  // compact: of the nodes made after a mark, keep the ones the roots reach,
+  // moved down to the mark.
+  {
+    const Exprs::Mark m = x.mark();
+    const Idx garbage = x.app(a, prop);
+    Idx keep = x.app(x.app(prop, a), prop);  // Prop a Prop: the shape is all that matters here
+    Exprs::Relocation moved;
+    check(x.compact(m, {&keep}, moved), "compact succeeds");
+    check(ex.exprs.size() == m.exprs + 2, "only `Prop a` and `Prop a Prop` are left");
+    check(moved(garbage) == kNone && moved(a) == a, "garbage is gone, older nodes stay");
+    check(keep == m.exprs + 1 && same(x, keep, x.app(x.app(prop, a), prop)), "the root moved down");
+    const size_t n = ex.exprs.size();
+    check(x.app(x.app(prop, a), prop) == keep && ex.exprs.size() == n, "hash-consing finds the moved nodes");
+    x.app(a, prop);
+    check(ex.exprs.size() == n + 1, "a dropped node is made afresh");
+  }
+  {
+    // A variable made after the mark: its local context entry would have to
+    // stay, so compact refuses.
+    const Exprs::Mark m = x.mark();
+    Idx t = x.app(x.push_local(anon, prop), a);
+    Exprs::Relocation moved;
+    const size_t n = ex.exprs.size();
+    check(!x.compact(m, {&t}, moved) && ex.exprs.size() == n, "compact keeps a new variable's terms");
+  }
 
   if (failures) return EXIT_FAILURE;
   std::printf("expr_test: all passed\n");
