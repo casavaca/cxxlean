@@ -74,6 +74,7 @@ uint32_t TypeChecker::member_index(uint32_t d) const {
 
 Hash TypeChecker::level_fp(Idx l) {
   if (auto it = level_fp_.find(l); it != level_fp_.end()) return it->second;
+  ensure_lasting(l, decl_start_.levels, "level");
   const LevelNode& n = ex_.levels[l];
   Hasher h;
   switch (n.kind) {
@@ -102,6 +103,7 @@ void TypeChecker::ref_fp(Hasher& h, Idx name, uint32_t block) {
 Hash TypeChecker::expr_fp(Idx e, uint32_t block) {
   const uint64_t key = (uint64_t{block + 1u} << 32) | e;  // kNoBlock + 1 is 0
   if (auto it = expr_fp_.find(key); it != expr_fp_.end()) return it->second;
+  ensure_lasting(e, decl_start_.exprs, "term");
   const ExprNode n = ex_.exprs[e];
   Hasher h;
   switch (n.kind) {

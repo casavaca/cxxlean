@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <optional>
@@ -450,6 +452,11 @@ std::string Export::name_to_string(Idx name) const {
       out += std::to_string(node.payload);
   }
   return out;
+}
+
+void poisoned_read(const char* what, size_t i, size_t size) {
+  std::fprintf(stderr, "poisoned read: node %zu is %s (table size %zu)\n", i, what, size);
+  std::abort();
 }
 
 void Export::set_info(Idx e) {

@@ -69,8 +69,15 @@ class Levels {
   bool normalizes_to_zero(Idx l) const;
 
   // Drops the levels made after the first `n` (TypeChecker::check_decl).
+  // Poisoned build (export.hpp): they stay as dead levels, as in
+  // Exprs::truncate, until kPoisonRoom of them have piled up.
   void truncate(size_t n) {
-    ex_.levels.resize(n);
+    if (kPoison && poison_floor_ == SIZE_MAX) poison_floor_ = n;
+    if (kPoison && ex_.levels.size() - poison_floor_ < kPoisonRoom) {
+      for (size_t l = n; l < ex_.levels.size(); ++l) kill(ex_.levels.raw(l));
+    } else {
+      ex_.levels.resize(kPoison ? poison_floor_ : n);
+    }
     interned_.reset();
   }
 
@@ -84,6 +91,8 @@ class Levels {
   Idx mk_max(const std::vector<Idx>& args);
 
   Export& ex_;
+  static constexpr size_t kPoisonRoom = size_t{1} << 22;
+  size_t poison_floor_ = SIZE_MAX;
 };
 
 }  // namespace cxxlean

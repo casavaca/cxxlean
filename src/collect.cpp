@@ -100,7 +100,7 @@ void TypeChecker::collect_core(Region& r, std::initializer_list<Idx*> roots) {
   relocate(eqv_failure_, pair);
   const size_t caches = infer_cache_[0].size() + infer_cache_[1].size() + whnf_cache_.size() + whnf_core_cache_.size() +
                         lparams_cache_.size() + eqv_success_.size() + eqv_failure_.size();
-  const size_t kept = ex_.exprs.size() - r.mark.exprs;
+  const size_t kept = moved.kept();
   r.next = ex_.exprs.size() + std::max(kRegionMin, kept + caches);
 }
 

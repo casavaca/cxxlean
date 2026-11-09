@@ -255,6 +255,8 @@ class Exprs {
     return {ex_.exprs.size(), ex_.levels.size(), ex_.level_lists.size(), ex_.nat_lits.size(), locals_.size()};
   }
   void truncate(const Mark& m);
+  // Poisoned build: how many dead nodes truncate keeps (see truncate).
+  static constexpr size_t kPoisonRoom = size_t{1} << 24;
   // Making a node past this many in the table throws TooManyTerms.
   void set_limit(size_t n) { limit_ = n; }
   // The largest the table has been since the last call (for infer_smoke:
@@ -276,12 +278,15 @@ class Exprs {
       if (i / 64 >= kept_.size()) return kNone;
       const uint64_t bit = uint64_t{1} << (i % 64), w = kept_[i / 64];
       if (!(w & bit)) return kNone;
-      return base_ + rank_[i / 64] + static_cast<Idx>(__builtin_popcountll(w & (bit - 1)));
+      return to_ + rank_[i / 64] + static_cast<Idx>(__builtin_popcountll(w & (bit - 1)));
     }
+    size_t kept() const { return kept_count_; }
 
    private:
     friend class Exprs;
     Idx base_ = 0;
+    Idx to_ = 0;  // where the first kept node goes: base_, or the end when poisoned
+    size_t kept_count_ = 0;
     std::vector<uint64_t> kept_;  // bit i: node base_ + i is kept
     std::vector<uint32_t> rank_;  // the number of kept nodes before word w
   };
@@ -330,6 +335,9 @@ class Exprs {
   Export& ex_;
   std::vector<Local> locals_;
   IdxMap equal_;  // is_equal: pairs found equal
+  // Poisoned build: the first mark truncate went back to. Dropped nodes
+  // stay dead above it until they take too much room (truncate).
+  Mark poison_floor_{SIZE_MAX, 0, 0, 0, 0};
   std::vector<uint32_t> struct_hash_;   // 0 = not computed yet
 };
 

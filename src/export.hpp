@@ -5,6 +5,7 @@
 // it is used, so the tables allow holes and out-of-order ids.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -65,6 +66,57 @@ struct ExprNode {
   // FVar:   a = id in the local context (never in the export; the checker makes them)
 };
 
+// --- The node tables, and the poisoned test build --------------------------
+//
+// The checker drops nodes it no longer needs (Exprs::compact, Exprs::truncate)
+// and reuses their indices for new ones. That is only right if nothing
+// still holds a dropped index: one that does would read whatever node took
+// its place, and check the wrong term without any sign of it.
+//
+// The test build (cmake -DCXXLEAN_POISON=ON) makes such a mistake loud.
+// There a dropped node stays in the table, marked dead, and its index is not
+// handed out again; every read of the tables goes through NodeTable below,
+// which stops the program on a dead node or an index past the end.
+#ifdef CXXLEAN_POISON
+inline constexpr bool kPoison = true;
+#else
+inline constexpr bool kPoison = false;
+#endif
+
+// A dead node: its kind is none of the real ones.
+inline constexpr ExprKind kDeadExpr = static_cast<ExprKind>(0xFF);
+inline constexpr LevelKind kDeadLevel = static_cast<LevelKind>(0xFF);
+inline bool is_dead(const ExprNode& n) { return n.kind == kDeadExpr; }
+inline bool is_dead(const LevelNode& n) { return n.kind == kDeadLevel; }
+inline void kill(ExprNode& n) { n = ExprNode{.kind = kDeadExpr}; }
+inline void kill(LevelNode& n) { n = LevelNode{.kind = kDeadLevel}; }
+
+[[noreturn]] void poisoned_read(const char* what, size_t i, size_t size);
+
+#ifdef CXXLEAN_POISON
+template <class T>
+class NodeTable : public std::vector<T> {
+ public:
+  T& operator[](size_t i) { return std::vector<T>::operator[](checked(i)); }
+  const T& operator[](size_t i) const { return std::vector<T>::operator[](checked(i)); }
+  // The node as it is, dead or not: for the code that drops nodes.
+  T& raw(size_t i) { return std::vector<T>::operator[](i); }
+
+ private:
+  size_t checked(size_t i) const {
+    if (i >= this->size()) poisoned_read("past the end", i, this->size());
+    if (is_dead(this->data()[i])) poisoned_read("dead", i, this->size());
+    return i;
+  }
+};
+#else
+template <class T>
+class NodeTable : public std::vector<T> {
+ public:
+  T& raw(size_t i) { return (*this)[i]; }
+};
+#endif
+
 // --- Declarations ----------------------------------------------------------
 
 enum class DeclKind : uint8_t { Axiom, Def, Thm, Opaque, Quot, Induct, Ctor, Rec };
@@ -118,8 +170,8 @@ struct Export {
   std::vector<std::string> nat_lits;  // decimal digits of Nat literals
 
   std::vector<NameNode> names;    // canonical names; id 0 is anonymous
-  std::vector<LevelNode> levels;  // indexed by export id; id 0 is zero
-  std::vector<ExprNode> exprs;    // indexed by export id
+  NodeTable<LevelNode> levels;  // indexed by export id; id 0 is zero
+  NodeTable<ExprNode> exprs;    // indexed by export id
   std::vector<Idx> level_lists;   // universe arguments of Const nodes
 
   std::vector<Decl> decls;  // in file order

@@ -27,6 +27,7 @@ namespace cxxlean {
 // needs, instead of growing with the file.
 void TypeChecker::check_decl(uint32_t i) {
   const Exprs::Mark m = x_.mark();
+  decl_start_ = m;
   auto reclaim = [&] {
     x_.truncate(m);
     lv_.truncate(m.levels);

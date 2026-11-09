@@ -275,7 +275,21 @@ void Exprs::drop_wide_ranges(size_t from) {
 
 void Exprs::truncate(const Mark& m) {
   high_water_ = std::max(high_water_, ex_.exprs.size());
-  ex_.exprs.resize(m.exprs);
+  if (!kPoison) {
+    ex_.exprs.resize(m.exprs);
+  } else {
+    // The dropped nodes stay, dead, so that an index kept past its
+    // declaration reads a dead node in the next ones. When they fill
+    // kPoisonRoom, the table goes back to the first mark truncate saw, and
+    // a stale index across that one declaration goes unseen.
+    if (poison_floor_.exprs == SIZE_MAX) poison_floor_ = m;
+    if (ex_.exprs.size() - poison_floor_.exprs < kPoisonRoom) {
+      for (size_t e = m.exprs; e < ex_.exprs.size(); ++e) kill(ex_.exprs.raw(e));
+    } else {
+      ex_.exprs.resize(poison_floor_.exprs);
+      if (struct_hash_.size() > poison_floor_.exprs) struct_hash_.resize(poison_floor_.exprs);
+    }
+  }
   interned_.reset();
   ex_.level_lists.resize(m.level_lists);
   ex_.nat_lits.resize(m.nat_lits);
@@ -318,6 +332,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   const Idx base = static_cast<Idx>(m.exprs);
   const size_t end = ex_.exprs.size();
   moved.base_ = base;
+  moved.to_ = kPoison ? static_cast<Idx>(end) : base;  // poisoned: no index is reused
   moved.kept_.assign((end - base + 63) / 64, 0);
 
   // 1. Mark what the roots reach.
@@ -342,6 +357,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
     moved.rank_[w] = count;
     count += static_cast<uint32_t>(__builtin_popcountll(moved.kept_[w]));
   }
+  moved.kept_count_ = count;
 
   // 2. Copy the kept nodes out, with what their side tables hold.
   std::vector<ExprNode> kept;
@@ -367,17 +383,23 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   }
 
   // 3. Take every node past the mark out of the hash-consing index, and drop
-  // them all.
+  // them all. (Poisoned, they stay as dead nodes; the dead ones left by an
+  // earlier compaction are out of the index already.)
   high_water_ = std::max(high_water_, end);
-  for (size_t e = base; e < end; ++e) interned_.erase(node_hash(ex_.exprs[e]), static_cast<Idx>(e));
-  ex_.exprs.resize(base);
+  for (size_t e = base; e < end; ++e)
+    if (!is_dead(ex_.exprs.raw(e))) interned_.erase(node_hash(ex_.exprs[e]), static_cast<Idx>(e));
+  if (kPoison) {
+    for (size_t e = base; e < end; ++e) kill(ex_.exprs.raw(e));
+  } else {
+    ex_.exprs.resize(base);
+  }
   ex_.level_lists.resize(m.level_lists);
   ex_.nat_lits.resize(m.nat_lits);
   locals_.resize(m.locals);
   drop_wide_ranges(base);
   if (struct_hash_.size() > base) struct_hash_.resize(base);
 
-  // 4. Put the kept nodes back, in the same order: node i lands at base + i.
+  // 4. Put the kept nodes back, in the same order: node i lands at to_ + i.
   for (ExprNode n : kept) {
     if (n.kind == ExprKind::Const) {
       const Idx first = static_cast<Idx>(ex_.level_lists.size());

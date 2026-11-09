@@ -125,7 +125,9 @@ class TypeChecker {
     if (ex_.exprs.size() >= r.next) collect_core(r, roots);
   }
   void collect_core(Region& r, std::initializer_list<Idx*> roots);
-  static constexpr size_t kRegionMin = size_t{4} << 20;
+  // Poisoned (export.hpp), regions collect after a few hundred new nodes,
+  // so that the small tests collect often too.
+  static constexpr size_t kRegionMin = kPoison ? 256 : size_t{4} << 20;
 
   // inductive.cpp: checks the inductive block `block` of the export.
   // AddInductive, the official add_inductive_fn, does the work.
@@ -176,6 +178,13 @@ class TypeChecker {
   std::unordered_map<uint64_t, Hash> expr_fp_;  // key: (block + 1) << 32 | node
   std::unordered_map<Idx, Hash> level_fp_;
   std::unordered_map<uint32_t, Hash> block_fp_;
+  // These caches outlive the declaration being checked, so they may only
+  // hold nodes that do too: those made before it began (check_decl drops
+  // the rest). The table sizes then; everything is older outside check_decl.
+  Exprs::Mark decl_start_{SIZE_MAX, SIZE_MAX, 0, 0, 0};
+  void ensure_lasting(Idx node, size_t start, const char* what) const {
+    if (node >= start) throw std::logic_error(std::string("fingerprint of a ") + what + " the declaration made");
+  }
 
   // quot.cpp: the four built-in constants of quotient types.
   void check_quot(uint32_t i);

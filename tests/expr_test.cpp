@@ -1,4 +1,8 @@
 // Unit tests for instantiate / abstract, and for compact.
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -15,6 +19,21 @@ void check(bool ok, const char* what) {
     std::printf("FAIL: %s\n", what);
     ++failures;
   }
+}
+
+// Whether f() stops the program, run in a child process.
+template <class F>
+bool aborts(F f) {
+  std::fflush(stdout);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    std::freopen("/dev/null", "w", stderr);  // the message is expected
+    f();
+    std::_Exit(0);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 
 // Structural equality, for the tests only.
@@ -83,6 +102,7 @@ int main() {
           "the largest range a node holds itself");
     x.truncate(m);
     check(ex.wide_ranges.empty(), "truncate drops the wide ranges of dropped nodes");
+    if (kPoison) check(aborts([&] { (void)x.kind(far); }), "poisoned: a truncated node reads as dead");
   }
 
   // Sharing: a term of size 2^40 as a tree, 41 nodes as a DAG.
@@ -95,16 +115,23 @@ int main() {
   check(ex.exprs.size() - before < 100, "a shared term is rewritten once per distinct node");
 
   // compact: of the nodes made after a mark, keep the ones the roots reach,
-  // moved down to the mark.
+  // moved down to the mark (poisoned: moved to the end, the old ones dead).
   {
     const Exprs::Mark m = x.mark();
     const Idx garbage = x.app(a, prop);
     Idx keep = x.app(x.app(prop, a), prop);  // Prop a Prop: the shape is all that matters here
+    const Idx old_keep = keep;
+    const size_t to = kPoison ? ex.exprs.size() : m.exprs;
     Exprs::Relocation moved;
     check(x.compact(m, {&keep}, moved), "compact succeeds");
-    check(ex.exprs.size() == m.exprs + 2, "only `Prop a` and `Prop a Prop` are left");
+    check(ex.exprs.size() == to + 2, "only `Prop a` and `Prop a Prop` are left");
     check(moved(garbage) == kNone && moved(a) == a, "garbage is gone, older nodes stay");
-    check(keep == m.exprs + 1 && same(x, keep, x.app(x.app(prop, a), prop)), "the root moved down");
+    check(keep == to + 1 && same(x, keep, x.app(x.app(prop, a), prop)), "the root moved down");
+    if (kPoison) {
+      check(aborts([&] { (void)x.kind(garbage); }), "poisoned: reading a dropped node stops");
+      check(aborts([&] { (void)x.kind(old_keep); }), "poisoned: so does the old place of a kept one");
+      check(!aborts([&] { (void)x.kind(keep); }), "poisoned: the kept node reads fine");
+    }
     const size_t n = ex.exprs.size();
     check(x.app(x.app(prop, a), prop) == keep && ex.exprs.size() == n, "hash-consing finds the moved nodes");
     x.app(a, prop);

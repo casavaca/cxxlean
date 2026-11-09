@@ -12,6 +12,20 @@ endif()
 
 add_compile_options(-Wall -Wextra -Wpedantic)
 
+# Test builds. CXXLEAN_POISON: dropped nodes stay in the tables, dead, and
+# reading one stops the program (src/export.hpp). CXXLEAN_SANITIZE: the
+# compiler's checks for reads out of bounds, of freed memory, and undefined
+# behaviour. tools/poison_test.sh builds both together in build-poison.
+option(CXXLEAN_POISON "Keep dropped nodes dead and stop on reading one" OFF)
+option(CXXLEAN_SANITIZE "AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(CXXLEAN_POISON)
+  add_compile_definitions(CXXLEAN_POISON)
+endif()
+if(CXXLEAN_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 add_library(cxxlean_core STATIC
   src/json.cpp
   src/export.cpp
