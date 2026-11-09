@@ -95,14 +95,33 @@ TypeChecker::LBool TypeChecker::quick_is_def_eq(Idx t, Idx s) {
 }
 
 // `(x : A) → B ≡ (x : A') → B'`: A ≡ A', then B ≡ B' with a fresh x : A' put
-// in for the bound variable on both sides. Lambdas the same way.
+// in for the bound variable on both sides. Lambdas the same way. As in the
+// official kernel, a run of binders is opened at once: each pair of
+// domains is compared with the variables before it put in, and the bodies
+// are opened only at the end. A body that does not use its variable gets
+// no variable (any term would do; the official kernel puts in Prop).
 bool TypeChecker::is_def_eq_binding(Idx t, Idx s) {
-  const Exprs::Binder bt = x_.binder_of(t), bs = x_.binder_of(s);
-  if (!is_def_eq(bt.domain, bs.domain)) return false;
-  // A body without loose bvars does not use its variable: compare it as is.
-  if (x_.loose_bvar_range(bt.body) == 0 && x_.loose_bvar_range(bs.body) == 0) return is_def_eq(bt.body, bs.body);
-  const Idx x = x_.push_local(bs.name, bs.domain);
-  return is_def_eq(x_.instantiate(bt.body, x), x_.instantiate(bs.body, x));
+  const ExprKind k = x_.kind(t);
+  std::vector<Idx> xs;
+  do {
+    const Exprs::Binder bt = x_.binder_of(t), bs = x_.binder_of(s);
+    const uint32_t n = static_cast<uint32_t>(xs.size());
+    Idx s_domain = kNone;
+    if (bt.domain != bs.domain) {
+      s_domain = x_.instantiate_rev(bs.domain, n, xs.data());
+      if (!is_def_eq(x_.instantiate_rev(bt.domain, n, xs.data()), s_domain)) return false;
+    }
+    if (x_.loose_bvar_range(bt.body) > 0 || x_.loose_bvar_range(bs.body) > 0) {
+      if (s_domain == kNone) s_domain = x_.instantiate_rev(bs.domain, n, xs.data());
+      xs.push_back(x_.push_local(bs.name, s_domain, kNone, bs.info));
+    } else {
+      xs.push_back(x_.sort(Levels::zero()));  // not used
+    }
+    t = bt.body;
+    s = bs.body;
+  } while (x_.kind(t) == k && x_.kind(s) == k);
+  const uint32_t n = static_cast<uint32_t>(xs.size());
+  return is_def_eq(x_.instantiate_rev(t, n, xs.data()), x_.instantiate_rev(s, n, xs.data()));
 }
 
 // The universe arguments of two constants, pairwise equivalent.
