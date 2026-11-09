@@ -125,7 +125,7 @@ class TypeChecker {
     if (ex_.exprs.size() >= r.next) collect_core(r, roots);
   }
   void collect_core(Region& r, std::initializer_list<Idx*> roots);
-  static constexpr size_t kRegionMin = size_t{1} << 20;
+  static constexpr size_t kRegionMin = size_t{4} << 20;
 
   // inductive.cpp: checks the inductive block `block` of the export.
   // AddInductive, the official add_inductive_fn, does the work.
