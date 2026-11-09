@@ -221,8 +221,10 @@ class Exprs {
   // A hash of e's content, the same for terms is_equal calls equal: binder
   // names and brackets, and universe levels, left out. Two terms with
   // different hashes are not equal, which makes most failed is_equal calls
-  // cheap, as the official kernel's hashes do.
-  uint64_t struct_hash(Idx e);
+  // cheap, as the official kernel's hashes do. 32 bits, as the official
+  // ones: it is kept for every node the checker looks at, export nodes
+  // included, and an equal hash only means "compare them".
+  uint32_t struct_hash(Idx e);
 
   // --- reclaiming ------------------------------------------------------------
   // The sizes of the tables new terms go into, and dropping everything made
@@ -302,7 +304,7 @@ class Exprs {
   std::vector<uint32_t> loose_range_;  // UINT32_MAX = not computed yet
   std::vector<uint8_t> has_fvar_;      // 2 = not computed yet
   std::unordered_set<uint64_t> equal_;  // is_equal: pairs found equal
-  std::vector<uint64_t> struct_hash_;   // 0 = not computed yet
+  std::vector<uint32_t> struct_hash_;   // 0 = not computed yet
 };
 
 }  // namespace cxxlean

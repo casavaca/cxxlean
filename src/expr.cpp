@@ -439,8 +439,8 @@ Idx Exprs::mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
   return body;
 }
 
-uint64_t Exprs::struct_hash(Idx e) {
-  if (const uint64_t h = slot(struct_hash_, e, uint64_t{0}); h != 0) return h;
+uint32_t Exprs::struct_hash(Idx e) {
+  if (const uint32_t h = slot(struct_hash_, e, uint32_t{0}); h != 0) return h;
   const ExprNode n = ex_.exprs[e];
   uint64_t h = mix(0, static_cast<uint64_t>(n.kind));
   switch (n.kind) {
@@ -457,8 +457,8 @@ uint64_t Exprs::struct_hash(Idx e) {
     case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(lit_value(e))); break;
     case ExprKind::MData: h = struct_hash(n.a); break;
   }
-  h |= 1;  // never 0, which marks "not computed"
-  return slot(struct_hash_, e, uint64_t{0}) = h;
+  const uint32_t r = static_cast<uint32_t>(h) | 1;  // never 0, which marks "not computed"
+  return slot(struct_hash_, e, uint32_t{0}) = r;
 }
 
 bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {

@@ -12,7 +12,7 @@ whose fingerprint is Lean's own. Terms are hash-consed within a
 declaration, and a long computation drops the terms it no longer uses as
 it goes. On the arena test package: 207 correct, 0 wrong, with a 300 s
 timeout (magma-list-deep-n36 takes 60 s, the official kernel 56 s). Init:
-every declaration checked, 26 s, 310 MB peak.
+every declaration checked, 25 s, 279 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|
