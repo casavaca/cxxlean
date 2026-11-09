@@ -1,8 +1,14 @@
 # cxxlean
 
 A Lean 4 kernel checker written in C++, for [lean4export](https://github.com/leanprover/lean4export)
-ndjson files (format 3.1.x), aimed at the [Lean Kernel Arena](https://arena.lean-lang.org/).
-The goal is to check large libraries such as Mathlib in little memory.
+ndjson files (format 3.1.x), entered in the [Lean Kernel Arena](https://arena.lean-lang.org/).
+
+It is written to be read. It grew out of one person learning how Lean's
+kernel works, one rule at a time, and the code keeps that order: each
+function is one rule of the type theory, its comment says the rule and
+why it holds, and the names follow the official kernel's. Speed and
+memory come after that, though it checks Mathlib in less memory than most
+checkers in the arena.
 
 Status: the checker checks axioms, definitions, theorems, opaques,
 inductive types (mutual and nested) with their constructors and recursors,
