@@ -7,23 +7,62 @@
 
 namespace cxxlean {
 
+// Hash-consing (intern.hpp): a node with the content of one made earlier in
+// this declaration is that node. A Const's universe arguments and a NatLit's
+// digits live in side tables, so those two compare by what the tables hold.
+uint64_t Exprs::node_hash(const ExprNode& n) const {
+  uint64_t h = mix(static_cast<uint64_t>(n.kind), static_cast<uint64_t>(n.bi));
+  switch (n.kind) {
+    case ExprKind::Const:
+      h = mix(h, n.a);
+      for (Idx i = 0; i < n.c; ++i) h = mix(h, ex_.level_lists[n.b + i]);
+      return h;
+    case ExprKind::NatLit: return mix(h, std::hash<std::string>{}(ex_.nat_lits[n.a]));
+    default: return mix(mix(mix(mix(h, n.a), n.b), n.c), n.d);
+  }
+}
+
+bool Exprs::same_node(const ExprNode& n, Idx other) const {
+  const ExprNode& m = ex_.exprs[other];
+  if (m.kind != n.kind || m.bi != n.bi) return false;
+  switch (n.kind) {
+    case ExprKind::Const:
+      if (m.a != n.a || m.c != n.c) return false;
+      for (Idx i = 0; i < n.c; ++i)
+        if (ex_.level_lists[m.b + i] != ex_.level_lists[n.b + i]) return false;
+      return true;
+    case ExprKind::NatLit: return ex_.nat_lits[m.a] == ex_.nat_lits[n.a];
+    default: return m.a == n.a && m.b == n.b && m.c == n.c && m.d == n.d;
+  }
+}
+
 Idx Exprs::push(const ExprNode& n) {
+  const uint64_t h = node_hash(n);
+  if (const Idx old = interned_.find(h, [&](Idx o) { return same_node(n, o); }); old != kNone) return old;
   if (ex_.exprs.size() >= limit_) throw TooManyTerms();
   ex_.exprs.push_back(n);
-  return static_cast<Idx>(ex_.exprs.size() - 1);
+  const Idx i = static_cast<Idx>(ex_.exprs.size() - 1);
+  interned_.insert(h, i);
+  return i;
 }
 
 Idx Exprs::bvar(uint32_t i) { return push({ExprKind::BVar, BinderInfo::Default, i}); }
 Idx Exprs::fvar(Idx id) { return push({ExprKind::FVar, BinderInfo::Default, id}); }
 Idx Exprs::nat_lit(const std::string& digits) {
+  const size_t before = ex_.exprs.size();
   ex_.nat_lits.push_back(digits);
-  return push({ExprKind::NatLit, BinderInfo::Default, static_cast<Idx>(ex_.nat_lits.size() - 1)});
+  const Idx r = push({ExprKind::NatLit, BinderInfo::Default, static_cast<Idx>(ex_.nat_lits.size() - 1)});
+  if (ex_.exprs.size() == before) ex_.nat_lits.pop_back();  // an earlier node: its digits suffice
+  return r;
 }
 Idx Exprs::sort(Idx level) { return push({ExprKind::Sort, BinderInfo::Default, level}); }
 Idx Exprs::constant(Idx name, const std::vector<Idx>& levels) {
+  const size_t before = ex_.exprs.size();
   const Idx first = static_cast<Idx>(ex_.level_lists.size());
   ex_.level_lists.insert(ex_.level_lists.end(), levels.begin(), levels.end());
-  return push({ExprKind::Const, BinderInfo::Default, name, first, static_cast<Idx>(levels.size())});
+  const Idx r = push({ExprKind::Const, BinderInfo::Default, name, first, static_cast<Idx>(levels.size())});
+  if (ex_.exprs.size() == before) ex_.level_lists.resize(first);  // an earlier node has these levels
+  return r;
 }
 
 Idx Exprs::app(Idx f, Idx arg) { return push({ExprKind::App, BinderInfo::Default, f, arg}); }
@@ -256,7 +295,7 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
 
 void Exprs::truncate(const Mark& m) {
   ex_.exprs.resize(m.exprs);
-  ex_.levels.resize(m.levels);
+  interned_.reset();
   ex_.level_lists.resize(m.level_lists);
   ex_.nat_lits.resize(m.nat_lits);
   locals_.resize(m.locals);

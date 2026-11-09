@@ -29,6 +29,7 @@ void TypeChecker::check_decl(uint32_t i) {
   const Exprs::Mark m = x_.mark();
   auto reclaim = [&] {
     x_.truncate(m);
+    lv_.truncate(m.levels);
     infer_cache_[0].clear();
     infer_cache_[1].clear();
     whnf_cache_.clear();

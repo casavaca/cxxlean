@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "export.hpp"
+#include "intern.hpp"
 #include "level.hpp"
 
 namespace cxxlean {
@@ -216,6 +217,7 @@ class Exprs {
   // --- reclaiming ------------------------------------------------------------
   // The sizes of the tables new terms go into, and dropping everything made
   // after such a mark (TypeChecker::check_decl, after each declaration).
+  // truncate leaves the levels to Levels::truncate.
   struct Mark {
     size_t exprs, levels, level_lists, nat_lits, locals;
   };
@@ -245,6 +247,9 @@ class Exprs {
   size_t limit_ = SIZE_MAX;
 
   Idx push(const ExprNode& n);
+  uint64_t node_hash(const ExprNode& n) const;
+  bool same_node(const ExprNode& n, Idx other) const;
+  Interner interned_;  // the nodes made since the last truncate
   Idx mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body);
   // A per-node cache that grows with the expression table.
   template <class T>

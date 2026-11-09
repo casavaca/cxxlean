@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "export.hpp"
+#include "intern.hpp"
 
 namespace cxxlean {
 
@@ -67,8 +68,16 @@ class Levels {
   // `l` is zero for every value of the parameters: `Sort l` is Prop.
   bool normalizes_to_zero(Idx l) const;
 
+  // Drops the levels made after the first `n` (TypeChecker::check_decl).
+  void truncate(size_t n) {
+    ex_.levels.resize(n);
+    interned_.reset();
+  }
+
  private:
   Idx push(LevelNode n);
+  static uint64_t level_hash(const LevelNode& n) { return mix(mix(static_cast<uint64_t>(n.kind), n.a), n.b); }
+  Interner interned_;  // hash-consing, as for expressions (intern.hpp)
   bool is_norm_lt(Idx a, Idx b) const;
   bool is_geq_core(Idx l1, Idx l2);
   void push_max_args(Idx l, std::vector<Idx>& out) const;

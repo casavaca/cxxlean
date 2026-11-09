@@ -5,8 +5,16 @@
 namespace cxxlean {
 
 Idx Levels::push(LevelNode n) {
+  const uint64_t h = level_hash(n);
+  auto same = [&](Idx o) {
+    const LevelNode& m = ex_.levels[o];
+    return m.kind == n.kind && m.a == n.a && m.b == n.b;
+  };
+  if (const Idx old = interned_.find(h, same); old != kNone) return old;
   ex_.levels.push_back(n);
-  return static_cast<Idx>(ex_.levels.size() - 1);
+  const Idx i = static_cast<Idx>(ex_.levels.size() - 1);
+  interned_.insert(h, i);
+  return i;
 }
 
 Idx Levels::succ(Idx l) { return push({LevelKind::Succ, l}); }

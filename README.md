@@ -8,8 +8,9 @@ Status: the checker checks axioms, definitions, theorems, opaques,
 inductive types with their constructors and recursors, and quotient types,
 and computes with recursors (iota), Quot.lift / Quot.ind and Nat / String
 literals, with GMP arithmetic for Nat functions whose fingerprint is Lean's
-own; it declines nested inductive types. On the arena test package: 196
-correct, 0 wrong, 9 declined, 2 timeouts. Init: 90 s, 454 MB peak.
+own; it declines nested inductive types. Terms are hash-consed within a
+declaration. On the arena test package: 198 correct, 0 wrong, 9 declined,
+0 timeouts. Init: 69 s, 731 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|
@@ -19,7 +20,7 @@ correct, 0 wrong, 9 declined, 2 timeouts. Init: 90 s, 454 MB peak.
 | M3 | Nat / String literals, nested inductives | in progress: literals as constructors (infer, iota, projections, def eq), with Nat and String checked to be the usual ones; GMP arithmetic, trusted only for definitions whose fingerprint (SHA-256 over the dependency closure) is Lean's own, 4.34.1 and 4.35.0-rc4; next nested inductive types |
 | M4 | Speed and memory | |
 
-Next: hash-consing (M4, pulled forward: some perf tests blow up without it), then nested inductive types (M3).
+Next: nested inductive types (M3).
 
 ## Build and run
 
