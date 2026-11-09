@@ -44,83 +44,45 @@ Idx Exprs::push(const ExprNode& n) {
   if (ex_.exprs.size() >= limit_) throw TooManyTerms();
   ex_.exprs.push_back(n);
   const Idx i = static_cast<Idx>(ex_.exprs.size() - 1);
+  ex_.set_info(i);
   interned_.insert(h, i);
   return i;
 }
 
-Idx Exprs::bvar(uint32_t i) { return push({ExprKind::BVar, BinderInfo::Default, i}); }
-Idx Exprs::fvar(Idx id) { return push({ExprKind::FVar, BinderInfo::Default, id}); }
+Idx Exprs::bvar(uint32_t i) { return push({.kind = ExprKind::BVar, .a = i}); }
+Idx Exprs::fvar(Idx id) { return push({.kind = ExprKind::FVar, .a = id}); }
 Idx Exprs::nat_lit(const std::string& digits) {
   const size_t before = ex_.exprs.size();
   ex_.nat_lits.push_back(digits);
-  const Idx r = push({ExprKind::NatLit, BinderInfo::Default, static_cast<Idx>(ex_.nat_lits.size() - 1)});
+  const Idx r = push({.kind = ExprKind::NatLit, .a = static_cast<Idx>(ex_.nat_lits.size() - 1)});
   if (ex_.exprs.size() == before) ex_.nat_lits.pop_back();  // an earlier node: its digits suffice
   return r;
 }
-Idx Exprs::sort(Idx level) { return push({ExprKind::Sort, BinderInfo::Default, level}); }
+Idx Exprs::sort(Idx level) { return push({.kind = ExprKind::Sort, .a = level}); }
 Idx Exprs::constant(Idx name, const std::vector<Idx>& levels) {
   const size_t before = ex_.exprs.size();
   const Idx first = static_cast<Idx>(ex_.level_lists.size());
   ex_.level_lists.insert(ex_.level_lists.end(), levels.begin(), levels.end());
-  const Idx r = push({ExprKind::Const, BinderInfo::Default, name, first, static_cast<Idx>(levels.size())});
+  const Idx r = push({.kind = ExprKind::Const, .a = name, .b = first, .c = static_cast<Idx>(levels.size())});
   if (ex_.exprs.size() == before) ex_.level_lists.resize(first);  // an earlier node has these levels
   return r;
 }
 
-Idx Exprs::app(Idx f, Idx arg) { return push({ExprKind::App, BinderInfo::Default, f, arg}); }
+Idx Exprs::app(Idx f, Idx arg) { return push({.kind = ExprKind::App, .a = f, .b = arg}); }
 
 Idx Exprs::binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi) {
-  return push({kind, bi, name, type, body});
+  return push({.kind = kind, .bi = bi, .a = name, .b = type, .c = body});
 }
 
-Idx Exprs::proj(Idx sname, uint32_t idx, Idx e) { return push({ExprKind::Proj, BinderInfo::Default, sname, idx, e}); }
+Idx Exprs::proj(Idx sname, uint32_t idx, Idx e) { return push({.kind = ExprKind::Proj, .a = sname, .b = idx, .c = e}); }
 
 Idx Exprs::let(Idx name, Idx type, Idx value, Idx body) {
-  return push({ExprKind::Let, BinderInfo::Default, name, type, value, body});
+  return push({.kind = ExprKind::Let, .a = name, .b = type, .c = value, .d = body});
 }
 
 Idx Exprs::push_local(Idx name, Idx type, Idx value) {
   locals_.push_back(Local{name, type, value});
   return fvar(static_cast<Idx>(locals_.size() - 1));
-}
-
-uint32_t Exprs::loose_bvar_range(Idx e) {
-  if (uint32_t r = slot(loose_range_, e, UINT32_MAX); r != UINT32_MAX) return r;
-  const ExprNode n = ex_.exprs[e];
-  // Under a binder, bvar 0 is bound, so the body's range counts one less.
-  auto under = [](uint32_t r) { return r > 0 ? r - 1 : 0; };
-  uint32_t r = 0;
-  switch (n.kind) {
-    case ExprKind::BVar: r = n.a + 1; break;
-    case ExprKind::App: r = std::max(loose_bvar_range(n.a), loose_bvar_range(n.b)); break;
-    case ExprKind::Lam:
-    case ExprKind::Pi: r = std::max(loose_bvar_range(n.b), under(loose_bvar_range(n.c))); break;
-    case ExprKind::Let:
-      r = std::max({loose_bvar_range(n.b), loose_bvar_range(n.c), under(loose_bvar_range(n.d))});
-      break;
-    case ExprKind::Proj: r = loose_bvar_range(n.c); break;
-    case ExprKind::MData: r = loose_bvar_range(n.a); break;
-    default: r = 0;  // Sort, Const, literals, FVar
-  }
-  return slot(loose_range_, e, UINT32_MAX) = r;
-}
-
-bool Exprs::has_fvar(Idx e) {
-  if (uint8_t h = slot(has_fvar_, e, uint8_t{2}); h != 2) return h;
-  const ExprNode n = ex_.exprs[e];
-  bool h = false;
-  switch (n.kind) {
-    case ExprKind::FVar: h = true; break;
-    case ExprKind::App: h = has_fvar(n.a) || has_fvar(n.b); break;
-    case ExprKind::Lam:
-    case ExprKind::Pi: h = has_fvar(n.b) || has_fvar(n.c); break;
-    case ExprKind::Let: h = has_fvar(n.b) || has_fvar(n.c) || has_fvar(n.d); break;
-    case ExprKind::Proj: h = has_fvar(n.c); break;
-    case ExprKind::MData: h = has_fvar(n.a); break;
-    default: h = false;
-  }
-  slot(has_fvar_, e, uint8_t{2}) = h;
-  return h;
 }
 
 // Both rewrites below walk the term once, keeping track of `depth`, the
@@ -298,14 +260,19 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
   return r;
 }
 
+// Forgets the wide ranges (Export::wide_ranges) of nodes from `from` on.
+void Exprs::drop_wide_ranges(size_t from) {
+  for (auto it = ex_.wide_ranges.begin(); it != ex_.wide_ranges.end();)
+    it = it->first >= from ? ex_.wide_ranges.erase(it) : std::next(it);
+}
+
 void Exprs::truncate(const Mark& m) {
   ex_.exprs.resize(m.exprs);
   interned_.reset();
   ex_.level_lists.resize(m.level_lists);
   ex_.nat_lits.resize(m.nat_lits);
   locals_.resize(m.locals);
-  if (loose_range_.size() > m.exprs) loose_range_.resize(m.exprs);
-  if (has_fvar_.size() > m.exprs) has_fvar_.resize(m.exprs);
+  drop_wide_ranges(m.exprs);
   if (struct_hash_.size() > m.exprs) struct_hash_.resize(m.exprs);
   equal_.clear();
 }
@@ -398,8 +365,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   ex_.level_lists.resize(m.level_lists);
   ex_.nat_lits.resize(m.nat_lits);
   locals_.resize(m.locals);
-  if (loose_range_.size() > base) loose_range_.resize(base);
-  if (has_fvar_.size() > base) has_fvar_.resize(base);
+  drop_wide_ranges(base);
   if (struct_hash_.size() > base) struct_hash_.resize(base);
 
   // 4. Put the kept nodes back, in the same order: node i lands at base + i.

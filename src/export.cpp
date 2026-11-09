@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <functional>
@@ -287,6 +288,7 @@ class Reader {
     }
     make_room(ex_.exprs, expr_defined_, id, "expression");
     ex_.exprs[id] = node;
+    ex_.set_info(static_cast<Idx>(id));
     expr_defined_[id] = 1;
   }
 
@@ -448,6 +450,47 @@ std::string Export::name_to_string(Idx name) const {
       out += std::to_string(node.payload);
   }
   return out;
+}
+
+void Export::set_info(Idx e) {
+  ExprNode& n = exprs[e];
+  // Under a binder, bvar 0 is bound, so the body's range counts one less.
+  auto under = [](uint32_t r) { return r > 0 ? r - 1 : 0; };
+  auto range = [&](Idx c) { return loose_bvar_range(c); };
+  auto fvar = [&](Idx c) { return has_fvar(c); };
+  uint32_t r = 0;
+  bool f = false;
+  switch (n.kind) {
+    case ExprKind::BVar: r = n.a == UINT32_MAX ? UINT32_MAX : n.a + 1; break;
+    case ExprKind::FVar: f = true; break;
+    case ExprKind::App:
+      r = std::max(range(n.a), range(n.b));
+      f = fvar(n.a) || fvar(n.b);
+      break;
+    case ExprKind::Lam:
+    case ExprKind::Pi:
+      r = std::max(range(n.b), under(range(n.c)));
+      f = fvar(n.b) || fvar(n.c);
+      break;
+    case ExprKind::Let:
+      r = std::max({range(n.b), range(n.c), under(range(n.d))});
+      f = fvar(n.b) || fvar(n.c) || fvar(n.d);
+      break;
+    case ExprKind::Proj:
+      r = range(n.c);
+      f = fvar(n.c);
+      break;
+    case ExprKind::MData:
+      r = range(n.a);
+      f = fvar(n.a);
+      break;
+    default: break;  // Sort, Const, literals
+  }
+  if (r >= kRangeMask) {
+    wide_ranges[e] = r;
+    r = kRangeMask;
+  }
+  n.info = static_cast<uint16_t>(r | (f ? kHasFVar : 0));
 }
 
 ReadResult read_export(int fd, Export& out) {

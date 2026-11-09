@@ -185,8 +185,8 @@ class Exprs {
   // 1 + the largest index of a bvar that is not bound inside `e`; 0 if `e`
   // has no loose bvars ("closed"). A loose bvar in `fun x => bvar 1` is the
   // `bvar 1`: the lambda binds only bvar 0.
-  uint32_t loose_bvar_range(Idx e);
-  bool has_fvar(Idx e);
+  uint32_t loose_bvar_range(Idx e) const { return ex_.loose_bvar_range(e); }
+  bool has_fvar(Idx e) const { return ex_.has_fvar(e); }
 
   // `body` with its loose `bvar 0` replaced by `value`, and every other loose
   // bvar lowered by one, because one binder above them is gone.
@@ -288,6 +288,7 @@ class Exprs {
   size_t limit_ = SIZE_MAX;
 
   Idx push(const ExprNode& n);
+  void drop_wide_ranges(size_t from);
   uint64_t node_hash(const ExprNode& n) const;
   bool same_node(const ExprNode& n, Idx other) const;
   Interner interned_;  // the nodes made since the last truncate
@@ -301,8 +302,6 @@ class Exprs {
 
   Export& ex_;
   std::vector<Local> locals_;
-  std::vector<uint32_t> loose_range_;  // UINT32_MAX = not computed yet
-  std::vector<uint8_t> has_fvar_;      // 2 = not computed yet
   std::unordered_set<uint64_t> equal_;  // is_equal: pairs found equal
   std::vector<uint32_t> struct_hash_;   // 0 = not computed yet
 };

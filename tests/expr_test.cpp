@@ -69,6 +69,18 @@ int main() {
     check(same(x, x.instantiate(x.instantiate(b, c), a), x.instantiate(b, 2, s)), "two at once is one after the other");
   }
 
+  // A loose bvar range too big for a node's 15 bits goes to a side table.
+  {
+    const Exprs::Mark m = x.mark();
+    const Idx far = x.bvar(40000);
+    const Idx lam = x.binder(ExprKind::Lam, anon, prop, far, BinderInfo::Default);
+    check(x.loose_bvar_range(far) == 40001 && x.loose_bvar_range(lam) == 40000, "wide ranges are exact");
+    check(x.loose_bvar_range(x.binder(ExprKind::Lam, anon, prop, x.bvar(32766), BinderInfo::Default)) == 32766,
+          "the largest range a node holds itself");
+    x.truncate(m);
+    check(ex.wide_ranges.empty(), "truncate drops the wide ranges of dropped nodes");
+  }
+
   // Sharing: a term of size 2^40 as a tree, 41 nodes as a DAG.
   Idx big = a;
   for (int i = 0; i < 40; ++i) big = x.app(big, big);

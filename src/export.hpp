@@ -45,6 +45,12 @@ enum class BinderInfo : uint8_t { Default, Implicit, StrictImplicit, InstImplici
 struct ExprNode {
   ExprKind kind = ExprKind::BVar;
   BinderInfo bi = BinderInfo::Default;
+  // Two facts about the whole term, worked out from the children when the
+  // node is made (Export::set_info), as the official kernel keeps them in
+  // each node: bit 15 says it has an FVar, bits 0-14 hold its loose bvar
+  // range (see Exprs::loose_bvar_range), or 0x7FFF when the range is too
+  // big for them. These 2 bytes were padding before.
+  uint16_t info = 0;
   Idx a = kNone, b = kNone, c = kNone, d = kNone;
   // BVar:   a = de Bruijn index
   // Sort:   a = level
@@ -121,6 +127,19 @@ struct Export {
   std::unordered_map<Idx, uint32_t> decl_by_name;  // canonical name id -> decls index
 
   std::string name_to_string(Idx name) const;
+
+  // The facts in ExprNode::info.
+  static constexpr uint16_t kHasFVar = 0x8000, kRangeMask = 0x7FFF;
+  uint32_t loose_bvar_range(Idx e) const {
+    const uint32_t r = exprs[e].info & kRangeMask;
+    return r != kRangeMask ? r : wide_ranges.at(e);
+  }
+  bool has_fvar(Idx e) const { return exprs[e].info & kHasFVar; }
+  // Fills in the info of node e from its children, which are made before it.
+  void set_info(Idx e);
+  // The loose bvar ranges info has no room for, by node; a term under
+  // 32767 binders would need one. (Lean itself allows up to 2^20.)
+  std::unordered_map<Idx, uint32_t> wide_ranges;
 };
 
 // The outcome of reading or checking an input, as the arena expects it.
