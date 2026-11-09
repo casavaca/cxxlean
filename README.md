@@ -9,7 +9,7 @@ inductive types with their constructors and recursors, and quotient types,
 and computes with recursors (iota), Quot.lift / Quot.ind and Nat / String
 literals (one layer at a time, for now); it declines nested inductive types
 and arithmetic on large numbers (GMP comes next). On the arena test package:
-192 correct, 0 wrong, 13 declined, 2 timeouts. Init: 254 s, 448 MB peak.
+192 correct, 0 wrong, 13 declined, 2 timeouts. Init: 92 s, 454 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|

@@ -31,6 +31,68 @@ struct Local {
   Idx value = kNone;  // set for `let` variables, kNone otherwise
 };
 
+// A map from 64-bit keys to Idx for one walk over a term at a time, such as
+// one call of instantiate. Starting a new walk only bumps a generation
+// number: entries of older generations count as empty. So the table is
+// reused from call to call, and nothing is allocated or freed per call.
+// Open addressing: a key lives in the first free slot from its hash on.
+class ScratchMap {
+ public:
+  void reset() {
+    if (++gen_ == 0) {  // wrapped around: really empty the table once
+      for (Slot& s : slots_) s.gen = 0;
+      gen_ = 1;
+    }
+    count_ = 0;
+  }
+  const Idx* find(uint64_t key) const {
+    if (slots_.empty()) return nullptr;
+    for (size_t i = hash(key);; i = (i + 1) & (slots_.size() - 1)) {
+      const Slot& s = slots_[i];
+      if (s.gen != gen_) return nullptr;
+      if (s.key == key) return &s.value;
+    }
+  }
+  void insert(uint64_t key, Idx value) {
+    if (2 * (count_ + 1) > slots_.size()) grow();
+    for (size_t i = hash(key);; i = (i + 1) & (slots_.size() - 1)) {
+      Slot& s = slots_[i];
+      if (s.gen != gen_) {
+        s = {key, value, gen_};
+        ++count_;
+        return;
+      }
+      if (s.key == key) {
+        s.value = value;
+        return;
+      }
+    }
+  }
+
+ private:
+  struct Slot {
+    uint64_t key;
+    Idx value;
+    uint32_t gen;
+  };
+  size_t hash(uint64_t key) const { return (key * 0x9E3779B97F4A7C15ull) >> (64 - bits_); }
+  void grow() {
+    std::vector<Slot> old;
+    old.swap(slots_);
+    bits_ = old.empty() ? 6 : bits_ + 1;
+    slots_.assign(size_t{1} << bits_, Slot{0, 0, 0});
+    const uint32_t g = gen_;
+    gen_ = 1;
+    count_ = 0;
+    for (const Slot& s : old)
+      if (s.gen == g) insert(s.key, s.value);
+  }
+  std::vector<Slot> slots_;
+  uint32_t gen_ = 1;
+  unsigned bits_ = 0;
+  size_t count_ = 0;
+};
+
 class Exprs {
  public:
   // The checker appends its own nodes to the export's expression table, so
@@ -162,6 +224,16 @@ class Exprs {
   Idx instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vector<Idx>& us, Levels& lv);
 
  private:
+  // The walks of instantiate, abstract and instantiate_lparams, with what
+  // they replace and what they have done so far.
+  Idx instantiate_go(Idx e, uint32_t depth);
+  Idx abstract_go(Idx e, uint32_t depth);
+  Idx instantiate_lparams_go(Idx e);
+  Idx inst_value_ = 0, abs_id_ = 0;
+  const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
+  Levels* lp_lv_ = nullptr;
+  ScratchMap inst_done_, abs_done_, lp_done_;
+
   Idx push(const ExprNode& n);
   Idx mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body);
   // A per-node cache that grows with the expression table.

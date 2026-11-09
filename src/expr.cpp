@@ -98,72 +98,93 @@ std::vector<Idx> Exprs::get_app_args(Idx e) const {
 }
 
 Idx Exprs::instantiate(Idx body, Idx value) {
-  std::unordered_map<uint64_t, Idx> done;
-  std::function<Idx(Idx, uint32_t)> go = [&](Idx e, uint32_t depth) -> Idx {
-    // No bvar in `e` reaches past `depth` binders: nothing to replace.
-    if (loose_bvar_range(e) <= depth) return e;
-    uint64_t key = (uint64_t{e} << 32) | depth;
-    if (auto it = done.find(key); it != done.end()) return it->second;
-    ExprNode n = ex_.exprs[e];
-    Idx r;
-    switch (n.kind) {
-      case ExprKind::BVar:
-        // `bvar depth` is the variable being replaced. A larger index points
-        // past it, at a binder that is now one closer.
-        r = n.a == depth ? value : bvar(n.a - 1);
-        break;
-      case ExprKind::App: r = app(go(n.a, depth), go(n.b, depth)); break;
-      case ExprKind::Lam:
-      case ExprKind::Pi: r = binder(n.kind, n.a, go(n.b, depth), go(n.c, depth + 1), n.bi); break;
-      case ExprKind::Let:
-        n.b = go(n.b, depth);
-        n.c = go(n.c, depth);
-        n.d = go(n.d, depth + 1);
-        r = push(n);
-        break;
-      case ExprKind::Proj:
-        n.c = go(n.c, depth);
-        r = push(n);
-        break;
-      case ExprKind::MData: r = go(n.a, depth); break;
-      default: throw std::logic_error("instantiate: node without loose bvars");
+  inst_value_ = value;
+  inst_done_.reset();
+  return instantiate_go(body, 0);
+}
+
+Idx Exprs::instantiate_go(Idx e, uint32_t depth) {
+  // No bvar in `e` reaches past `depth` binders: nothing to replace.
+  if (loose_bvar_range(e) <= depth) return e;
+  const uint64_t key = (uint64_t{e} << 32) | depth;
+  if (const Idx* r = inst_done_.find(key)) return *r;
+  ExprNode n = ex_.exprs[e];
+  Idx r;
+  switch (n.kind) {
+    case ExprKind::BVar:
+      // `bvar depth` is the variable being replaced. A larger index points
+      // past it, at a binder that is now one closer.
+      r = n.a == depth ? inst_value_ : bvar(n.a - 1);
+      break;
+    case ExprKind::App: {
+      const Idx f = instantiate_go(n.a, depth);
+      r = app(f, instantiate_go(n.b, depth));
+      break;
     }
-    return done[key] = r;
-  };
-  return go(body, 0);
+    case ExprKind::Lam:
+    case ExprKind::Pi: {
+      const Idx t = instantiate_go(n.b, depth);
+      r = binder(n.kind, n.a, t, instantiate_go(n.c, depth + 1), n.bi);
+      break;
+    }
+    case ExprKind::Let:
+      n.b = instantiate_go(n.b, depth);
+      n.c = instantiate_go(n.c, depth);
+      n.d = instantiate_go(n.d, depth + 1);
+      r = push(n);
+      break;
+    case ExprKind::Proj:
+      n.c = instantiate_go(n.c, depth);
+      r = push(n);
+      break;
+    case ExprKind::MData: r = instantiate_go(n.a, depth); break;
+    default: throw std::logic_error("instantiate: node without loose bvars");
+  }
+  inst_done_.insert(key, r);
+  return r;
 }
 
 Idx Exprs::abstract(Idx e, Idx fvar_node) {
-  const Idx id = ex_.exprs[fvar_node].a;
-  std::unordered_map<uint64_t, Idx> done;
-  std::function<Idx(Idx, uint32_t)> go = [&](Idx e, uint32_t depth) -> Idx {
-    if (!has_fvar(e)) return e;
-    uint64_t key = (uint64_t{e} << 32) | depth;
-    if (auto it = done.find(key); it != done.end()) return it->second;
-    ExprNode n = ex_.exprs[e];
-    Idx r;
-    switch (n.kind) {
-      // Under `depth` binders, the new binder is `bvar depth`.
-      case ExprKind::FVar: r = n.a == id ? bvar(depth) : e; break;
-      case ExprKind::App: r = app(go(n.a, depth), go(n.b, depth)); break;
-      case ExprKind::Lam:
-      case ExprKind::Pi: r = binder(n.kind, n.a, go(n.b, depth), go(n.c, depth + 1), n.bi); break;
-      case ExprKind::Let:
-        n.b = go(n.b, depth);
-        n.c = go(n.c, depth);
-        n.d = go(n.d, depth + 1);
-        r = push(n);
-        break;
-      case ExprKind::Proj:
-        n.c = go(n.c, depth);
-        r = push(n);
-        break;
-      case ExprKind::MData: r = go(n.a, depth); break;
-      default: r = e;
+  abs_id_ = ex_.exprs[fvar_node].a;
+  abs_done_.reset();
+  return abstract_go(e, 0);
+}
+
+Idx Exprs::abstract_go(Idx e, uint32_t depth) {
+  if (!has_fvar(e)) return e;
+  const uint64_t key = (uint64_t{e} << 32) | depth;
+  if (const Idx* r = abs_done_.find(key)) return *r;
+  ExprNode n = ex_.exprs[e];
+  Idx r;
+  switch (n.kind) {
+    // Under `depth` binders, the new binder is `bvar depth`.
+    case ExprKind::FVar: r = n.a == abs_id_ ? bvar(depth) : e; break;
+    case ExprKind::App: {
+      const Idx f = abstract_go(n.a, depth);
+      r = app(f, abstract_go(n.b, depth));
+      break;
     }
-    return done[key] = r;
-  };
-  return go(e, 0);
+    case ExprKind::Lam:
+    case ExprKind::Pi: {
+      const Idx t = abstract_go(n.b, depth);
+      r = binder(n.kind, n.a, t, abstract_go(n.c, depth + 1), n.bi);
+      break;
+    }
+    case ExprKind::Let:
+      n.b = abstract_go(n.b, depth);
+      n.c = abstract_go(n.c, depth);
+      n.d = abstract_go(n.d, depth + 1);
+      r = push(n);
+      break;
+    case ExprKind::Proj:
+      n.c = abstract_go(n.c, depth);
+      r = push(n);
+      break;
+    case ExprKind::MData: r = abstract_go(n.a, depth); break;
+    default: r = e;
+  }
+  abs_done_.insert(key, r);
+  return r;
 }
 
 Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vector<Idx>& us,
@@ -171,59 +192,65 @@ Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vec
   if (ps.empty()) return e;
   // Universe parameters are not bound by binders, so there is no depth here,
   // and a node maps to the same result wherever it occurs.
-  std::unordered_map<Idx, Idx> done;
-  std::function<Idx(Idx)> go = [&](Idx e) -> Idx {
-    if (auto it = done.find(e); it != done.end()) return it->second;
-    ExprNode n = ex_.exprs[e];
-    Idx r = e;  // a node is copied only when something under it changed
-    switch (n.kind) {
-      case ExprKind::Sort:
-        if (Idx l = lv.instantiate(n.a, ps, us); l != n.a) r = sort(l);
-        break;
-      case ExprKind::Const: {
-        std::vector<Idx> levels = const_levels(e);
-        bool changed = false;
-        for (Idx& l : levels) {
-          Idx m = lv.instantiate(l, ps, us);
-          changed |= m != l;
-          l = m;
-        }
-        if (changed) r = constant(n.a, levels);
-        break;
+  lp_ps_ = &ps;
+  lp_us_ = &us;
+  lp_lv_ = &lv;
+  lp_done_.reset();
+  return instantiate_lparams_go(e);
+}
+
+Idx Exprs::instantiate_lparams_go(Idx e) {
+  if (const Idx* r = lp_done_.find(e)) return *r;
+  ExprNode n = ex_.exprs[e];
+  const std::vector<Idx>&ps = *lp_ps_, &us = *lp_us_;
+  Idx r = e;  // a node is copied only when something under it changed
+  switch (n.kind) {
+    case ExprKind::Sort:
+      if (Idx l = lp_lv_->instantiate(n.a, ps, us); l != n.a) r = sort(l);
+      break;
+    case ExprKind::Const: {
+      std::vector<Idx> levels = const_levels(e);
+      bool changed = false;
+      for (Idx& l : levels) {
+        Idx m = lp_lv_->instantiate(l, ps, us);
+        changed |= m != l;
+        l = m;
       }
-      case ExprKind::App: {
-        Idx f = go(n.a), a = go(n.b);
-        if (f != n.a || a != n.b) r = app(f, a);
-        break;
-      }
-      case ExprKind::Lam:
-      case ExprKind::Pi: {
-        Idx t = go(n.b), b = go(n.c);
-        if (t != n.b || b != n.c) r = binder(n.kind, n.a, t, b, n.bi);
-        break;
-      }
-      case ExprKind::Let: {
-        Idx t = go(n.b), v = go(n.c), b = go(n.d);
-        if (t != n.b || v != n.c || b != n.d) {
-          n.b = t;
-          n.c = v;
-          n.d = b;
-          r = push(n);
-        }
-        break;
-      }
-      case ExprKind::Proj:
-        if (Idx s = go(n.c); s != n.c) {
-          n.c = s;
-          r = push(n);
-        }
-        break;
-      case ExprKind::MData: r = go(n.a); break;
-      default: break;  // BVar, FVar, literals: no levels inside
+      if (changed) r = constant(n.a, levels);
+      break;
     }
-    return done[e] = r;
-  };
-  return go(e);
+    case ExprKind::App: {
+      Idx f = instantiate_lparams_go(n.a), a = instantiate_lparams_go(n.b);
+      if (f != n.a || a != n.b) r = app(f, a);
+      break;
+    }
+    case ExprKind::Lam:
+    case ExprKind::Pi: {
+      Idx t = instantiate_lparams_go(n.b), b = instantiate_lparams_go(n.c);
+      if (t != n.b || b != n.c) r = binder(n.kind, n.a, t, b, n.bi);
+      break;
+    }
+    case ExprKind::Let: {
+      Idx t = instantiate_lparams_go(n.b), v = instantiate_lparams_go(n.c), b = instantiate_lparams_go(n.d);
+      if (t != n.b || v != n.c || b != n.d) {
+        n.b = t;
+        n.c = v;
+        n.d = b;
+        r = push(n);
+      }
+      break;
+    }
+    case ExprKind::Proj:
+      if (Idx s = instantiate_lparams_go(n.c); s != n.c) {
+        n.c = s;
+        r = push(n);
+      }
+      break;
+    case ExprKind::MData: r = instantiate_lparams_go(n.a); break;
+    default: break;  // BVar, FVar, literals: no levels inside
+  }
+  lp_done_.insert(e, r);
+  return r;
 }
 
 void Exprs::truncate(const Mark& m) {
