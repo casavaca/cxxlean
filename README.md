@@ -61,3 +61,7 @@ curl -LO https://arena.lean-lang.org/lean-arena-tests.tar.gz
 mkdir arena-tests && tar -xzf lean-arena-tests.tar.gz -C arena-tests
 tools/run_tests.py arena-tests          # -l lists every test
 ```
+
+## License
+
+Apache License 2.0, see [`LICENSE`](LICENSE).
