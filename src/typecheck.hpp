@@ -110,6 +110,9 @@ class TypeChecker {
   Idx whnf_core(Idx e, bool cheap_proj = false);
   Idx reduce_proj(Idx e, bool cheap_proj);
   Idx reduce_proj_core(Idx c, Idx sname, uint32_t idx);
+  Idx reduce_recursor(Idx e);
+  Idx to_cnstr_when_K(const Decl& rec, Idx induct, Idx e);
+  Idx to_cnstr_when_structure(Idx induct, Idx e);
   const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
   void decline_if_stuck(Idx e) const;

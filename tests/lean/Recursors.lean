@@ -61,3 +61,40 @@ inductive MyAcc {α : Sort u} (r : α → α → Prop) : α → Prop
 
 class Out (α : Type) (β : outParam Type) where   -- outParam is dropped
   out : α → β
+
+-- Iota (whnf.cpp, reduce_recursor): each `rfl` holds only if the kernel
+-- computes the recursor.
+
+-- double 2 = 4: the rules of MyNat.rec, applied twice.
+noncomputable def double (n : MyNat) : MyNat :=
+  MyNat.rec (motive := fun _ => MyNat) MyNat.zero (fun _ ih => MyNat.succ (MyNat.succ ih)) n
+theorem double_two :
+    double (.succ (.succ .zero)) = .succ (.succ (.succ (.succ .zero))) := rfl
+
+-- 1 + 1 = 2: the motive is a function type, so the recursor takes an extra
+-- argument after its major premise.
+noncomputable def add (n : MyNat) : MyNat → MyNat :=
+  MyNat.rec (motive := fun _ => MyNat → MyNat) (fun m => m) (fun _ ih m => MyNat.succ (ih m)) n
+theorem one_add_one : add (.succ .zero) (.succ .zero) = .succ (.succ .zero) := rfl
+
+-- K: h is a variable, yet MyEq.rec computes, since h can only be refl.
+theorem by_K (a : MyNat) (h : MyEq a a) (m : MyNat) :
+    (MyEq.rec (motive := fun _ _ => MyNat) m h : MyNat) = m := rfl
+
+-- Structure eta: p is a variable, yet MyProd.rec computes, on ⟨p.1, p.2⟩.
+structure MyProd (α β : Type) where
+  fst : α
+  snd : β
+theorem by_eta (p : MyProd MyNat MyNat) (f : MyNat → MyNat → MyNat) :
+    (MyProd.rec (motive := fun _ => MyNat) f p : MyNat) = f p.1 p.2 := rfl
+
+-- Mutual: Tree.rec calls Forest.rec on the forest under a node.
+noncomputable def size (t : Tree) : MyNat :=
+  Tree.rec (motive_1 := fun _ => MyNat) (motive_2 := fun _ => MyNat)
+    (fun _ n => MyNat.succ n) MyNat.zero (fun _ _ a b => add a b) t
+theorem size_node : size (.node (.cons (.node .nil) .nil)) = .succ (.succ .zero) := rfl
+
+-- A function field: the IH is a function too.
+noncomputable def leftmost (t : Inf) : MyNat :=
+  Inf.rec (motive := fun _ => MyNat) MyNat.zero (fun _ ih => MyNat.succ (ih .zero)) t
+theorem leftmost_two : leftmost (.node fun _ => .node fun _ => .leaf) = .succ (.succ .zero) := rfl

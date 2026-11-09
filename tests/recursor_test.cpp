@@ -1,5 +1,7 @@
 // Unit tests for recursors (inductive.cpp, sections 6 to 8).
 //
+// Also iota, which computes with the recursors (whnf.cpp).
+//
 // The input is Lean's own output: tests/lean/Recursors.lean, exported to
 // tests/lean/recursors.ndjson by tests/lean/export.sh. Lean's recursors are
 // right by definition, so the file must be accepted. Then each test spoils
@@ -131,6 +133,25 @@ int main(int argc, char** argv) {
     InductBlock& b = ex.blocks[decl(ex, "Ev").block];
     std::erase_if(b.recs, [&](uint32_t r) { return ex.name_to_string(ex.decls[r].name) == "Od.rec"; });
   });
+
+  // --- iota (whnf.cpp) --------------------------------------------------------
+  // The theorems at the end of Recursors.lean hold by computing recursors
+  // (iota, K, structure eta); they are accepted above. With each other's
+  // proofs swapped they prove something false, and the kernel must compute
+  // far enough to see it. (A later theorem gets an earlier one's proof, so
+  // that it refers to nothing declared after it.)
+  rejected("1 + 1 = 2 proved by double 2 = 4's proof", "does not match", [](Export& ex) {
+    decl(ex, "one_add_one").value = decl(ex, "double_two").value;
+  });
+  rejected("size = 2 proved by double 2 = 4's proof", "does not match", [](Export& ex) {
+    decl(ex, "size_node").value = decl(ex, "double_two").value;
+  });
+  rejected("leftmost = 2 proved by double 2 = 4's proof", "does not match", [](Export& ex) {
+    decl(ex, "leftmost_two").value = decl(ex, "double_two").value;
+  });
+  // Both sides are 2, and the proof is `rfl : 2 = 2`: still true.
+  check(verdict([](Export& ex) { decl(ex, "leftmost_two").value = decl(ex, "size_node").value; }).empty(),
+        "leftmost = 2 proved by size = 2's proof: both are rfl at 2");
 
   if (failures == 0) std::printf("recursor_test: all passed\n");
   return failures == 0 ? 0 : 1;

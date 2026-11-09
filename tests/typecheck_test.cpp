@@ -148,9 +148,11 @@ int main() {
   const Idx O = x.constant(add_decl("O", DeclKind::Opaque, {}, type, prop), {});
   check(tc.whnf(O) == O, "opaque does not unfold");
 
-  // A recursor applied to arguments may need iota, which is not written yet.
+  // A recursor whose major premise is a variable is stuck: iota needs a
+  // constructor. (Iota itself is tested on Lean's output, recursor_test.)
   const Idx R = x.constant(add_decl("R", DeclKind::Rec, {}, pi(prop, prop), kNone), {});
-  check(throws<NotImplemented>([&] { tc.whnf(x.app(R, p)); }), "a stuck recursor declines");
+  check(same(ex, tc.whnf(x.app(R, p)), x.app(R, p)),
+        "a recursor on a variable is stuck");
 
   // ensure_sort sees through T: with a : T, the Pi (_ : a) → a is a Sort.
   const Idx a = x.push_local(anon, T);
@@ -188,7 +190,7 @@ int main() {
   check(!tc.is_def_eq(x.constant(ax_name, {one}), x.constant(ax_name, {Levels::zero()})), "Ax.{1} ≢ Ax.{0}");
 
   // Missing rules decline instead of answering "different".
-  check(throws<NotImplemented>([&] { tc.is_def_eq(x.app(R, p), p); }), "a stuck recursor declines");
+  check(!tc.is_def_eq(x.app(R, p), p), "R P ≢ P: a stuck recursor is not its major premise");
 
   // eta
   check(tc.is_def_eq(lam(prop, x.app(g, x.bvar(0))), g) && tc.is_def_eq(g, lam(prop, x.app(g, x.bvar(0)))),

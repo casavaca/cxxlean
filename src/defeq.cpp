@@ -21,7 +21,7 @@
 //   * structure eta            ⟨p.1, p.2⟩ ≡ p: a structure is determined by
 //                              its fields.
 //
-// When a missing rule (iota, let, literals) could still make the
+// When a missing rule (literals, Quot) could still make the
 // two sides equal, is_def_eq declines instead of answering "different". So a
 // "false" means false.
 //

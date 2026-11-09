@@ -12,7 +12,8 @@
 //                              set to us (only for `def` and `theorem`)
 //   zeta   let x := v; b    ⇒  b[x := v], and a let variable x ⇒ v
 //   proj   (S.mk a b).1     ⇒  a     (`.1` is field 0 of the structure S)
-//   iota   a recursor applied to a constructor ⇒ the matching rule (not yet)
+//   iota   a recursor applied to a constructor ⇒ its rule for that
+//          constructor (reduce_recursor)
 //
 // As in the official kernel, the work is split in two. `whnf_core` applies
 // every rule except delta; `whnf` alternates it with one delta step until
@@ -29,15 +30,28 @@ namespace cxxlean {
 Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
   switch (x_.kind(e)) {
     case ExprKind::App: {
-      const Idx fn = x_.app_fn(e), arg = x_.app_arg(e);
-      // Put the function in whnf first: in `(f a) b` the lambda that `b`
-      // goes into may only appear after `f a` is reduced.
-      const Idx f = whnf_core(fn, cheap_proj);
+      // `f a b`: put the head f in whnf first; the lambda that a goes into
+      // may only appear then.
+      const Idx f0 = x_.get_app_fn(e);
+      const Idx f = whnf_core(f0, cheap_proj);
+      const std::vector<Idx> args = x_.get_app_args(e);
       if (x_.kind(f) == ExprKind::Lam) {
-        // beta. The argument is closed, as `instantiate` requires.
-        return whnf_core(x_.instantiate(x_.binding_body(f), arg), cheap_proj);
+        // beta, as many arguments as there are lambdas. Each argument is
+        // closed, as `instantiate` requires.
+        Idx b = f;
+        size_t i = 0;
+        for (; i < args.size() && x_.kind(b) == ExprKind::Lam; ++i) b = x_.instantiate(x_.binding_body(b), args[i]);
+        for (; i < args.size(); ++i) b = x_.app(b, args[i]);
+        return whnf_core(b, cheap_proj);
       }
-      return f == fn ? e : x_.app(f, arg);
+      if (f == f0) {
+        // The head does not move: a recursor may still compute.
+        const Idx r = reduce_recursor(e);
+        return r == kNone ? e : whnf_core(r, cheap_proj);
+      }
+      Idx b = f;
+      for (Idx a : args) b = x_.app(b, a);
+      return whnf_core(b, cheap_proj);
     }
     case ExprKind::Proj: {
       const Idx r = reduce_proj(e, cheap_proj);
@@ -107,17 +121,112 @@ Idx TypeChecker::unfold_definition(Idx e) {
   return x_.instantiate_lparams(d->value, d->lparams, x_.const_levels(e), lv_);
 }
 
-// `e` is stuck: no rule we have applies. With iota missing, a recursor
-// applied to arguments may be stuck only because of us; so may `Quot.lift`
-// and `Quot.ind`, which have their own reduction rule. Rather than answer
-// as if `e` were final, decline.
+// iota, the official inductive_reduce_rec (inductive.h). For
+//
+//   Nat.rec M z s (succ k) x
+//           ^^^^^ ^^^^^^^^ ^
+//           params, motives, minors (and indices) · major · extra
+//
+// put the major premise in whnf; if it is a constructor, take the
+// recursor's rule for it and apply it to the params, motives and minors,
+// then the constructor's fields, then the extra arguments:
+//
+//   (fun motive z s n => s n (Nat.rec motive z s n)) M z s k x
+//
+// whnf_core does the beta. The indices are not passed: the constructor
+// fixes them. Before giving up on a major premise that is not a
+// constructor, two rules may still turn it into one: K, and structure eta.
+// kNone when `e` is not a recursor that computes.
+Idx TypeChecker::reduce_recursor(Idx e) {
+  const Idx fn = x_.get_app_fn(e);
+  if (x_.kind(fn) != ExprKind::Const) return kNone;
+  const Decl* rec = find_decl(x_.const_name(fn));
+  if (!rec || rec->kind != DeclKind::Rec) return kNone;
+  const std::vector<Idx> args = x_.get_app_args(e);
+  const size_t nstart = rec->num_params + rec->num_motives + rec->num_minors;
+  const size_t major_idx = nstart + rec->num_indices;
+  if (major_idx >= args.size()) return kNone;  // no major premise yet
+
+  // I in I.rec: the type of the major premise.
+  const Idx induct = ex_.names[rec->name].pre;
+  Idx major = args[major_idx];
+  if (rec->k) major = to_cnstr_when_K(*rec, induct, major);
+  major = whnf(major);
+  if (x_.kind(major) == ExprKind::NatLit || x_.kind(major) == ExprKind::StrLit)
+    throw NotImplemented("whnf: iota on a literal");
+  major = to_cnstr_when_structure(induct, major);
+
+  // The rule for the major premise's constructor.
+  const Idx c = x_.get_app_fn(major);
+  if (x_.kind(c) != ExprKind::Const) return kNone;  // stuck: a variable, …
+  const RecRule* rule = nullptr;
+  for (const RecRule& r : rec->rules)
+    if (r.ctor == x_.const_name(c)) rule = &r;
+  if (!rule) return kNone;
+  const std::vector<Idx> fields = x_.get_app_args(major);
+  if (rule->nfields > fields.size()) return kNone;  // a constructor not fully applied
+  if (x_.const_num_levels(fn) != rec->lparams.size()) return kNone;  // infer rejects this
+
+  Idx r = x_.instantiate_lparams(rule->rhs, rec->lparams, x_.const_levels(fn), lv_);
+  for (size_t i = 0; i < nstart; ++i) r = x_.app(r, args[i]);
+  for (size_t i = fields.size() - rule->nfields; i < fields.size(); ++i) r = x_.app(r, fields[i]);
+  for (size_t i = major_idx + 1; i < args.size(); ++i) r = x_.app(r, args[i]);
+  return r;
+}
+
+// K (inductive.cpp, section 8). For a K target such as Eq, a major premise
+// `h : a = a` can only be `Eq.refl a`: return that, when its type matches
+// h's. The constructor is the type's only one, at the type's universe
+// levels and parameters; it has no fields. Otherwise `e` as it is.
+Idx TypeChecker::to_cnstr_when_K(const Decl& rec, Idx induct, Idx e) {
+  const Idx type = whnf(infer(e));
+  const Idx I = x_.get_app_fn(type);
+  if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != induct) return e;
+  const Decl* ind = find_decl(induct);
+  const std::vector<Idx> targs = x_.get_app_args(type);
+  if (!ind || ind->ctors.empty() || targs.size() < rec.num_params) return e;
+  Idx c = x_.constant(ind->ctors[0], x_.const_levels(I));
+  for (uint32_t i = 0; i < rec.num_params; ++i) c = x_.app(c, targs[i]);
+  // `Eq.refl a : a = a`; h : a = b only when b ≡ a.
+  if (!is_def_eq(type, infer(c))) return e;
+  return c;
+}
+
+// Structure eta for iota. A major premise `p` of a structure type, such as
+// p : α × β, is `Prod.mk p.1 p.2`: return that, so the recursor can take
+// it apart. Not for propositions: a proof must not hand out its fields, the
+// reason of large elimination (inductive.cpp, section 7).
+Idx TypeChecker::to_cnstr_when_structure(Idx induct, Idx e) {
+  const Decl* ind = find_decl(induct);
+  if (!ind || !is_non_rec_structure(*ind)) return e;
+  const Idx head = x_.get_app_fn(e);
+  if (x_.kind(head) == ExprKind::Const) {
+    const Decl* d = find_decl(x_.const_name(head));
+    if (d && d->kind == DeclKind::Ctor) return e;  // already a constructor
+  }
+  const Idx type = whnf(infer(e));
+  const Idx I = x_.get_app_fn(type);
+  if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != induct) return e;
+  if (is_prop(type)) return e;
+  // expand_eta_struct: S.mk params e.1 … e.n
+  const Decl* mk = find_decl(ind->ctors[0]);
+  const std::vector<Idx> targs = x_.get_app_args(type);
+  if (!mk || targs.size() < mk->num_params) return e;
+  Idx c = x_.constant(mk->name, x_.const_levels(I));
+  for (uint32_t i = 0; i < mk->num_params; ++i) c = x_.app(c, targs[i]);
+  for (uint32_t i = 0; i < mk->num_fields; ++i) c = x_.app(c, x_.proj(induct, i, e));
+  return c;
+}
+
+// `e` is stuck: no rule we have applies. `Quot.lift` and `Quot.ind` have
+// their own reduction rule, not written yet, so they may be stuck only
+// because of us. Rather than answer as if `e` were final, decline.
 void TypeChecker::decline_if_stuck(Idx e) const {
   const Idx f = x_.get_app_fn(e);
   if (f == e || x_.kind(f) != ExprKind::Const) return;
   const Decl* found = find_decl(x_.const_name(f));
   if (!found) return;
   const Decl& d = *found;
-  if (d.kind == DeclKind::Rec) throw NotImplemented("whnf: recursors (iota)");
   if (d.kind == DeclKind::Quot && (d.quot == QuotKind::Lift || d.quot == QuotKind::Ind))
     throw NotImplemented("whnf: Quot.lift and Quot.ind");
 }
