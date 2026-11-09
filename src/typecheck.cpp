@@ -7,6 +7,10 @@ namespace cxxlean {
 Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
   auto& cache = infer_cache_[infer_only];
   if (auto it = cache.find(e); it != cache.end()) return it->second;
+  // What inferring e makes (the bodies of binders opened with a fresh
+  // variable, …) is garbage once its type is known, except the type: a
+  // region, collected on the way out (collect.cpp).
+  Region region = open_region();
   Idx t = kNone;
   switch (x_.kind(e)) {
     case ExprKind::Sort:
@@ -28,6 +32,7 @@ Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
     case ExprKind::NatLit:
     case ExprKind::StrLit: t = infer_lit(e); break;
   }
+  collect(region, {&t});
   return cache[e] = t;
 }
 

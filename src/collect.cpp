@@ -16,6 +16,10 @@
 //     collect(r, {&t})      // drop what t no longer uses
 //     t = one step of t
 //
+// A function can do the same on its way out: when infer_type_core returns
+// the type t of e, what it made on the way is garbage except t
+// (typecheck.cpp). The roots are then what it returns.
+//
 // Why this is safe. The caller of whnf, and its caller, hold terms that
 // existed before whnf started, so they are older than the region and stay
 // where they are. Inside the region, at the loop head, the steps have all
