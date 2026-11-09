@@ -5,8 +5,8 @@
 namespace cxxlean {
 
 Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
-  auto& cache = infer_cache_[infer_only];
-  if (auto it = cache.find(e); it != cache.end()) return it->second;
+  IdxMap& cache = infer_cache_[infer_only];
+  if (const Idx* r = cache.find(e)) return *r;
   // What inferring e makes (the bodies of binders opened with a fresh
   // variable, …) is garbage once its type is known, except the type: a
   // region, collected on the way out (collect.cpp).
@@ -33,7 +33,8 @@ Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
     case ExprKind::StrLit: t = infer_lit(e); break;
   }
   collect(region, {&t});
-  return cache[e] = t;
+  cache.insert(e, t);
+  return t;
 }
 
 void TypeChecker::check_level(Idx l) const {

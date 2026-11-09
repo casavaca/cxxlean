@@ -206,7 +206,7 @@ class TypeChecker {
   Idx unfold_definition(Idx e);
   Idx instantiate_value_lparams(const Decl& d, Idx c);
   Idx lparams_of(Idx e, const Decl& d, Idx c, uint32_t which);
-  std::unordered_map<uint64_t, Idx> lparams_cache_;  // key: Const node << 32 | which
+  IdxMap lparams_cache_;  // key: Const node << 32 | which
 
   // defeq.cpp. LBool is a yes / no / "this test cannot tell".
   enum class LBool : uint8_t { False, True, Undef };
@@ -259,12 +259,12 @@ class TypeChecker {
   // [1] is for infer, [0] for check. Whether a node checks depends on the
   // declaration (a universe parameter may be declared in one and not in
   // another), so check_decl empties [0] for each declaration.
-  std::unordered_map<Idx, Idx> infer_cache_[2];
+  IdxMap infer_cache_[2];
   // Likewise a node always has the same whnf, and the same whnf_core.
-  std::unordered_map<Idx, Idx> whnf_cache_, whnf_core_cache_;
+  IdxMap whnf_cache_, whnf_core_cache_;
   // Pairs (t, s) already found equal, and pairs whose arguments were found
   // not equal in lazy_delta_reduction_step. Key: see pair_key in defeq.cpp.
-  std::unordered_set<uint64_t> eqv_success_, eqv_failure_;
+  IdxMap eqv_success_, eqv_failure_;  // sets: the value is unused
 };
 
 }  // namespace cxxlean

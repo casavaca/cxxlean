@@ -11,8 +11,8 @@ Quot.ind and Nat / String literals, with GMP arithmetic for Nat functions
 whose fingerprint is Lean's own. Terms are hash-consed within a
 declaration, and a long computation drops the terms it no longer uses as
 it goes. On the arena test package: 207 correct, 0 wrong, with a 300 s
-timeout (magma-list-deep-n36 takes 60 s, the official kernel 56 s). Init:
-every declaration checked, 24 s, 243 MB peak.
+timeout (magma-list-deep-n36 takes 57 s, the official kernel 56 s). Init:
+every declaration checked, 19 s, 243 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|

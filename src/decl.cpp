@@ -30,13 +30,13 @@ void TypeChecker::check_decl(uint32_t i) {
   auto reclaim = [&] {
     x_.truncate(m);
     lv_.truncate(m.levels);
-    infer_cache_[0].clear();
-    infer_cache_[1].clear();
-    whnf_cache_.clear();
-    whnf_core_cache_.clear();
-    lparams_cache_.clear();
-    eqv_success_.clear();
-    eqv_failure_.clear();
+    infer_cache_[0].reset();
+    infer_cache_[1].reset();
+    whnf_cache_.reset();
+    whnf_core_cache_.reset();
+    lparams_cache_.reset();
+    eqv_success_.reset();
+    eqv_failure_.reset();
   };
   // Without hash-consing (M4) one declaration can make terms without end:
   // past kMaxDeclTerms (about 1.3 GB) it declines instead.
@@ -63,7 +63,7 @@ void TypeChecker::check_decl_core(uint32_t i) {
   lparams_ = &d.lparams;
   safety_ = d.safety;
   visible_ = i;  // the declarations before this one
-  infer_cache_[false].clear();
+  infer_cache_[false].reset();
   lit_steps_ = 0;
 
   for (size_t j = 0; j < d.lparams.size(); ++j)

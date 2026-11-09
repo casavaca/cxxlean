@@ -47,7 +47,7 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
   // A node always has the same whnf_core, as the official kernel's cache
   // says. A result found with cheap_proj is reduced less, so only the full
   // one is stored; either may be returned, as def eq accepts both.
-  if (auto it = whnf_core_cache_.find(e); it != whnf_core_cache_.end()) return it->second;
+  if (const Idx* r = whnf_core_cache_.find(e)) return *r;
   Idx r = e;
   switch (x_.kind(e)) {
     case ExprKind::App: {
@@ -85,7 +85,7 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
       break;
     default: break;
   }
-  if (!cheap_proj) whnf_core_cache_[e] = r;
+  if (!cheap_proj) whnf_core_cache_.insert(e, r);
   return r;
 }
 
@@ -150,9 +150,9 @@ Idx TypeChecker::instantiate_value_lparams(const Decl& d, Idx c) { return lparam
 Idx TypeChecker::lparams_of(Idx e, const Decl& d, Idx c, uint32_t which) {
   if (d.lparams.empty()) return e;
   const uint64_t key = (uint64_t{c} << 32) | which;
-  if (auto it = lparams_cache_.find(key); it != lparams_cache_.end()) return it->second;
+  if (const Idx* r = lparams_cache_.find(key)) return *r;
   const Idx v = x_.instantiate_lparams(e, d.lparams, x_.const_levels(c), lv_);
-  lparams_cache_[key] = v;
+  lparams_cache_.insert(key, v);
   return v;
 }
 
@@ -291,7 +291,7 @@ Idx TypeChecker::whnf(Idx e) {
     case ExprKind::StrLit: return e;  // nothing to do, and not worth a cache entry
     default: break;
   }
-  if (auto it = whnf_cache_.find(e); it != whnf_cache_.end()) return it->second;
+  if (const Idx* r = whnf_cache_.find(e)) return *r;
 
   Idx t = e;
   Region region = open_region();
@@ -307,7 +307,8 @@ Idx TypeChecker::whnf(Idx e) {
     t = next;
   }
 
-  return whnf_cache_[e] = t;
+  whnf_cache_.insert(e, t);
+  return t;
 }
 
 }  // namespace cxxlean

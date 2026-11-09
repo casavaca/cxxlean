@@ -275,7 +275,7 @@ void Exprs::truncate(const Mark& m) {
   locals_.resize(m.locals);
   drop_wide_ranges(m.exprs);
   if (struct_hash_.size() > m.exprs) struct_hash_.resize(m.exprs);
-  equal_.clear();
+  equal_.reset();
 }
 
 namespace {
@@ -385,12 +385,13 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
 
   // 5. What points at nodes: the roots, and is_equal's memo.
   for (Idx* r : roots) *r = moved(*r);
-  std::unordered_set<uint64_t> equal;
-  for (uint64_t key : equal_) {
+  std::vector<uint64_t> equal;
+  equal_.for_each([&](uint64_t key, Idx) {
     const Idx a = moved(static_cast<Idx>(key >> 32)), b = moved(static_cast<Idx>(key));
-    if (a != kNone && b != kNone) equal.insert((uint64_t{a} << 32) | b);
-  }
-  equal_.swap(equal);
+    if (a != kNone && b != kNone) equal.push_back((uint64_t{a} << 32) | b);
+  });
+  equal_.reset();
+  for (uint64_t key : equal) equal_.insert(key, 0);
   return true;
 }
 
@@ -433,7 +434,7 @@ bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
   if (a == b) return true;
   if (struct_hash(a) != struct_hash(b)) return false;
   const uint64_t key = (uint64_t{a} << 32) | b;
-  if (equal_.count(key)) return true;
+  if (equal_.contains(key)) return true;
   const ExprNode m = ex_.exprs[a], n = ex_.exprs[b];
   if (m.kind != n.kind) return false;
   bool r = false;
@@ -458,7 +459,7 @@ bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
     case ExprKind::StrLit: r = lit_value(a) == lit_value(b); break;
     case ExprKind::MData: r = is_equal(m.a, n.a, lv); break;
   }
-  if (r) equal_.insert(key);
+  if (r) equal_.insert(key, 0);
   return r;
 }
 

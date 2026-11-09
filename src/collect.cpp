@@ -42,43 +42,25 @@
 #include "typecheck.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 namespace cxxlean {
 
 namespace {
 
-template <class Map>
-void relocate_map(Map& cache, const Exprs::Relocation& moved) {
-  Map out;
-  out.reserve(cache.size());
-  for (const auto& [k, v] : cache) {
-    const Idx k2 = moved(k), v2 = moved(v);
-    if (k2 != kNone && v2 != kNone) out.emplace(k2, v2);
-  }
-  cache.swap(out);
-}
-
-// A cache whose key is a node and 32 more bits (lparams_of in whnf.cpp).
-void relocate_keyed(std::unordered_map<uint64_t, Idx>& cache, const Exprs::Relocation& moved) {
-  std::unordered_map<uint64_t, Idx> out;
-  out.reserve(cache.size());
-  for (const auto& [k, v] : cache) {
-    const Idx c = moved(static_cast<Idx>(k >> 32)), v2 = moved(v);
-    if (c != kNone && v2 != kNone) out.emplace((uint64_t{c} << 32) | (k & 0xFFFFFFFFu), v2);
-  }
-  cache.swap(out);
-}
-
-// The pairs of def eq's caches (pair_key in defeq.cpp). Kept nodes keep
-// their order, so a pair's smaller node stays the smaller one.
-void relocate_pairs(std::unordered_set<uint64_t>& cache, const Exprs::Relocation& moved) {
-  std::unordered_set<uint64_t> out;
-  out.reserve(cache.size());
-  for (uint64_t key : cache) {
-    const Idx a = moved(static_cast<Idx>(key >> 32)), b = moved(static_cast<Idx>(key));
-    if (a != kNone && b != kNone) out.insert((uint64_t{a} << 32) | b);
-  }
-  cache.swap(out);
+// Keeps the entries of a cache whose nodes are kept, moved with them.
+// `nodes(key, value)` gives the key and the value with their nodes
+// relocated, or nullopt when one of them is dropped.
+template <class F>
+void relocate(IdxMap& cache, F nodes) {
+  std::vector<std::pair<uint64_t, Idx>> kept;
+  kept.reserve(cache.size());
+  cache.for_each([&](uint64_t k, Idx v) {
+    if (auto kv = nodes(k, v)) kept.push_back(*kv);
+  });
+  cache.reset();
+  for (const auto& [k, v] : kept) cache.insert(k, v);
 }
 
 }  // namespace
@@ -89,13 +71,33 @@ void TypeChecker::collect_core(Region& r, std::initializer_list<Idx*> roots) {
     r.next = ex_.exprs.size() + kRegionMin;  // a new variable is in use: try again later
     return;
   }
-  relocate_map(infer_cache_[0], moved);
-  relocate_map(infer_cache_[1], moved);
-  relocate_map(whnf_cache_, moved);
-  relocate_map(whnf_core_cache_, moved);
-  relocate_keyed(lparams_cache_, moved);
-  relocate_pairs(eqv_success_, moved);
-  relocate_pairs(eqv_failure_, moved);
+  using KV = std::optional<std::pair<uint64_t, Idx>>;
+  // A node and its value: infer, whnf and whnf_core.
+  auto node_to_node = [&](uint64_t k, Idx v) -> KV {
+    const Idx k2 = moved(static_cast<Idx>(k)), v2 = moved(v);
+    if (k2 == kNone || v2 == kNone) return std::nullopt;
+    return std::pair{uint64_t{k2}, v2};
+  };
+  // A node and 32 more bits (lparams_of in whnf.cpp), to a node.
+  auto keyed = [&](uint64_t k, Idx v) -> KV {
+    const Idx c = moved(static_cast<Idx>(k >> 32)), v2 = moved(v);
+    if (c == kNone || v2 == kNone) return std::nullopt;
+    return std::pair{(uint64_t{c} << 32) | (k & 0xFFFFFFFFu), v2};
+  };
+  // A pair of nodes (pair_key in defeq.cpp). Kept nodes keep their order,
+  // so the smaller one stays the smaller one.
+  auto pair = [&](uint64_t k, Idx v) -> KV {
+    const Idx a = moved(static_cast<Idx>(k >> 32)), b = moved(static_cast<Idx>(k));
+    if (a == kNone || b == kNone) return std::nullopt;
+    return std::pair{(uint64_t{a} << 32) | b, v};
+  };
+  relocate(infer_cache_[0], node_to_node);
+  relocate(infer_cache_[1], node_to_node);
+  relocate(whnf_cache_, node_to_node);
+  relocate(whnf_core_cache_, node_to_node);
+  relocate(lparams_cache_, keyed);
+  relocate(eqv_success_, pair);
+  relocate(eqv_failure_, pair);
   const size_t caches = infer_cache_[0].size() + infer_cache_[1].size() + whnf_cache_.size() + whnf_core_cache_.size() +
                         lparams_cache_.size() + eqv_success_.size() + eqv_failure_.size();
   const size_t kept = ex_.exprs.size() - r.mark.exprs;

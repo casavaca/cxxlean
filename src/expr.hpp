@@ -34,12 +34,14 @@ struct Local {
   Idx value = kNone;  // set for `let` variables, kNone otherwise
 };
 
-// A map from 64-bit keys to Idx for one walk over a term at a time, such as
-// one call of instantiate. Starting a new walk only bumps a generation
-// number: entries of older generations count as empty. So the table is
-// reused from call to call, and nothing is allocated or freed per call.
+// A map from 64-bit keys to Idx, for the checker's caches and for the
+// memo of one walk over a term (instantiate, …). Emptying it only bumps a
+// generation number: entries of older generations count as empty. So the
+// table is reused, and nothing is allocated or freed per entry or per
+// reset (std::unordered_map allocates every entry, and its clear frees
+// them one by one and clears all its buckets: some 20% of Init's time).
 // Open addressing: a key lives in the first free slot from its hash on.
-class ScratchMap {
+class IdxMap {
  public:
   void reset() {
     if (++gen_ == 0) {  // wrapped around: really empty the table once
@@ -56,6 +58,7 @@ class ScratchMap {
       if (s.key == key) return &s.value;
     }
   }
+  bool contains(uint64_t key) const { return find(key) != nullptr; }
   void insert(uint64_t key, Idx value) {
     if (2 * (count_ + 1) > slots_.size()) grow();
     for (size_t i = hash(key);; i = (i + 1) & (slots_.size() - 1)) {
@@ -70,6 +73,13 @@ class ScratchMap {
         return;
       }
     }
+  }
+  size_t size() const { return count_; }
+  // Calls f(key, value) for every entry.
+  template <class F>
+  void for_each(F f) const {
+    for (const Slot& s : slots_)
+      if (s.gen == gen_) f(s.key, s.value);
   }
 
  private:
@@ -292,7 +302,7 @@ class Exprs {
   Idx abs_id_ = 0;
   const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
   Levels* lp_lv_ = nullptr;
-  ScratchMap inst_done_, abs_done_, lp_done_;
+  IdxMap inst_done_, abs_done_, lp_done_;
   size_t limit_ = SIZE_MAX;
   size_t high_water_ = 0;
 
@@ -311,7 +321,7 @@ class Exprs {
 
   Export& ex_;
   std::vector<Local> locals_;
-  std::unordered_set<uint64_t> equal_;  // is_equal: pairs found equal
+  IdxMap equal_;  // is_equal: pairs found equal
   std::vector<uint32_t> struct_hash_;   // 0 = not computed yet
 };
 
