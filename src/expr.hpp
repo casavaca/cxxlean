@@ -52,6 +52,7 @@ class IdxMap {
     count_ = 0;
   }
   const Idx* find(uint64_t key) const {
+    if (kPoison && off_) return nullptr;
     if (slots_.empty()) return nullptr;
     for (size_t i = hash(key);; i = (i + 1) & (slots_.size() - 1)) {
       const Slot& s = slots_[i];
@@ -61,6 +62,7 @@ class IdxMap {
   }
   bool contains(uint64_t key) const { return find(key) != nullptr; }
   void insert(uint64_t key, Idx value) {
+    if (kPoison && off_) return;
     if (2 * (count_ + 1) > slots_.size()) grow();
     for (size_t i = hash(key);; i = (i + 1) & (slots_.size() - 1)) {
       Slot& s = slots_[i];
@@ -76,6 +78,9 @@ class IdxMap {
     }
   }
   size_t size() const { return count_; }
+  // Poisoned build (export.hpp): a cache that remembers nothing, to check
+  // that the caches change no verdict (TypeChecker, CXXLEAN_NO_CACHE).
+  void switch_off() { off_ = true; }
   // Calls f(key, value) for every entry.
   template <class F>
   void for_each(F f) const {
@@ -105,6 +110,7 @@ class IdxMap {
   uint32_t gen_ = 1;
   unsigned bits_ = 0;
   size_t count_ = 0;
+  bool off_ = false;
 };
 
 // Thrown by Exprs when a declaration makes more terms than it may (see

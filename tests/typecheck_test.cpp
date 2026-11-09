@@ -166,6 +166,12 @@ int main() {
   // P : Prop is not a function, even after whnf.
   check(throws<KernelError>([&] { tc.infer(x.app(p, p)); }), "applying a non-function is rejected");
 
+  // infer_only skips the arguments' types; check compares them, even after
+  // infer_only has seen the same term: the two keep separate caches.
+  const Idx bad_app = x.app(x.app(id_fun, p), p);  // id P P: P is not a proof of P
+  check(!throws<KernelError>([&] { tc.infer(bad_app); }), "infer_only takes id P P");
+  check(throws<KernelError>([&] { tc.check(bad_app); }), "check rejects id P P after infer_only took it");
+
   // --- is_def_eq -------------------------------------------------------------
   const Idx q = x.push_local(anon, prop);  // another Q : Prop
   check(tc.is_def_eq(p, p), "P ≡ P");

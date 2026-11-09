@@ -23,6 +23,7 @@
 #pragma once
 
 #include <initializer_list>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -53,7 +54,14 @@ inline constexpr int kNumGmpOps = 14;
 
 class TypeChecker {
  public:
-  explicit TypeChecker(Export& ex) : ex_(ex), lv_(ex), x_(ex) {}
+  explicit TypeChecker(Export& ex) : ex_(ex), lv_(ex), x_(ex) {
+    // Poisoned build (export.hpp): CXXLEAN_NO_CACHE=1 checks with every
+    // cache off. The verdicts must be the same; only the time may differ.
+    if (kPoison && std::getenv("CXXLEAN_NO_CACHE"))
+      for (IdxMap* c : {&infer_cache_[0], &infer_cache_[1], &whnf_cache_, &whnf_core_cache_, &lparams_cache_,
+                        &eqv_success_, &eqv_failure_})
+        c->switch_off();
+  }
 
   // The type of `e`, which must be closed (free variables are fine). `check`
   // also checks that `e` is well typed, inside the declaration that
