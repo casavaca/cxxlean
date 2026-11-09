@@ -20,7 +20,31 @@
 
 namespace cxxlean {
 
+// Checking a declaration makes many terms (instantiated bodies, whnf
+// results, …) that nothing needs once it is done: the declaration itself is
+// made of the export's terms. So everything made during it is dropped, with
+// the caches that point at it. Memory then stays at what one declaration
+// needs, instead of growing with the file.
 void TypeChecker::check_decl(uint32_t i) {
+  const Exprs::Mark m = x_.mark();
+  auto reclaim = [&] {
+    x_.truncate(m);
+    infer_cache_[0].clear();
+    infer_cache_[1].clear();
+    whnf_cache_.clear();
+    eqv_success_.clear();
+    eqv_failure_.clear();
+  };
+  try {
+    check_decl_core(i);
+  } catch (...) {
+    reclaim();
+    throw;
+  }
+  reclaim();
+}
+
+void TypeChecker::check_decl_core(uint32_t i) {
   const Decl& d = ex_.decls[i];
   // An unsafe or partial definition may refer to itself, which needs the
   // official two-phase add; leave them for later. A safe declaration that
@@ -31,6 +55,7 @@ void TypeChecker::check_decl(uint32_t i) {
   safety_ = d.safety;
   visible_ = i;  // the declarations before this one
   infer_cache_[false].clear();
+  lit_steps_ = 0;
 
   for (size_t j = 0; j < d.lparams.size(); ++j)
     if (std::find(d.lparams.begin() + j + 1, d.lparams.end(), d.lparams[j]) != d.lparams.end())

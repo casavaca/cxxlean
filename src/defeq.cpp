@@ -21,9 +21,8 @@
 //   * structure eta            ⟨p.1, p.2⟩ ≡ p: a structure is determined by
 //                              its fields.
 //
-// When a missing rule (literals) could still make the
-// two sides equal, is_def_eq declines instead of answering "different". So a
-// "false" means false.
+// Literals are constructors written compactly (literal.cpp): 5 ≡ succ x
+// when 4 ≡ x, and "abc" ≡ String.ofList … by expanding the literal.
 //
 // The order of the work follows the official kernel's is_def_eq_core:
 // cheap tests first, then whnf_core on both sides (no delta), then unfold
@@ -60,7 +59,6 @@ int compare_hints(const Decl& t, const Decl& s) {
   return t.hint == HintKind::Abbrev ? -1 : 1;
 }
 
-bool is_lit(ExprKind k) { return k == ExprKind::NatLit || k == ExprKind::StrLit; }
 
 }  // namespace
 
@@ -244,6 +242,13 @@ TypeChecker::Step TypeChecker::lazy_delta_reduction_step(Idx& t, Idx& s) {
 
 TypeChecker::LBool TypeChecker::lazy_delta_reduction(Idx& t, Idx& s) {
   while (true) {
+    // 5 ≡ succ x: compare 4 with x (literal.cpp).
+    if (const LBool r = is_def_eq_offset(t, s); r != LBool::Undef) return r;
+    // Nat.succ 4 on one side, closed: compute it to 5 first.
+    if (!x_.has_fvar(t) && !x_.has_fvar(s)) {
+      if (const Idx v = reduce_nat(t); v != kNone) return is_def_eq_core(v, s) ? LBool::True : LBool::False;
+      if (const Idx v = reduce_nat(s); v != kNone) return is_def_eq_core(t, v) ? LBool::True : LBool::False;
+    }
     switch (lazy_delta_reduction_step(t, s)) {
       case Step::Continue: break;
       case Step::Unknown: return LBool::Undef;
@@ -319,11 +324,11 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
   if (is_def_eq_app(t_n, s_n)) return true;
   if (try_eta_expansion(t_n, s_n)) return true;
   if (try_eta_struct(t_n, s_n)) return true;
+  if (const LBool r = try_string_lit_expansion(t_n, s_n); r != LBool::Undef) return r == LBool::True;
   if (is_def_eq_unit_like(t_n, s_n)) return true;
 
   // About to answer "different". Decline when a missing rule could still
   // make the two equal.
-  if (is_lit(tk) || is_lit(sk)) throw NotImplemented("def eq: literals");
   if (!irrel_unknown.empty()) throw NotImplemented(irrel_unknown);
   return false;
 }

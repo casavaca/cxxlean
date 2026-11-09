@@ -92,10 +92,37 @@ class TypeChecker {
   // Every universe parameter in `l` is one the declaration declares.
   void check_level(Idx l) const;
 
+  void check_decl_core(uint32_t i);
+
   // inductive.cpp: checks the inductive block `block` of the export.
   // AddInductive, the official add_inductive_fn, does the work.
   void check_inductive(uint32_t block);
   friend class AddInductive;
+  // literal.cpp: Nat and String literals.
+  struct LitConsts {
+    bool found = false;
+    Idx nat = kNone, zero = kNone, succ = kNone, string = kNone, of_list = kNone, chr = kNone, of_nat = kNone,
+        list = kNone, nil = kNone, cons = kNone;
+    int nat_ok = 0, string_ok = 0;  // shape checked: 0 not yet, 1 fine, 2 not the usual one
+  };
+  const LitConsts& lit_consts();
+  const Decl* visible_decl(Idx name) const;
+  void check_nat_type();
+  void check_string_type();
+  Idx infer_lit(Idx e);
+  Idx nat_lit_to_constructor(Idx e);
+  Idx string_lit_to_constructor(Idx e);
+  bool is_nat_zero(Idx t);
+  Idx is_nat_succ(Idx t);
+  Idx reduce_nat(Idx e);
+  LitConsts lit_;
+  // Literals opened one layer so far in this declaration (nat_lit_to_constructor,
+  // is_nat_succ). Arithmetic on large numbers this way would never end;
+  // past kLitSteps the declaration declines until GMP does it.
+  uint64_t lit_steps_ = 0;
+  static constexpr uint64_t kLitSteps = 1000;
+  void count_lit_step();
+
   // quot.cpp: the four built-in constants of quotient types.
   void check_quot(uint32_t i);
   void check_eq_type(uint32_t i);
@@ -137,6 +164,8 @@ class TypeChecker {
   bool try_eta_struct_core(Idx t, Idx s);
   bool try_eta_struct(Idx t, Idx s) { return try_eta_struct_core(t, s) || try_eta_struct_core(s, t); }
   bool is_def_eq_unit_like(Idx t, Idx s);
+  LBool is_def_eq_offset(Idx t, Idx s);
+  LBool try_string_lit_expansion(Idx t, Idx s);
   LBool lazy_delta_reduction(Idx& t, Idx& s);
   Step lazy_delta_reduction_step(Idx& t, Idx& s);
   Idx try_unfold_proj_app(Idx e);

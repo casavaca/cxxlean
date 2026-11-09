@@ -14,6 +14,10 @@ Idx Exprs::push(const ExprNode& n) {
 
 Idx Exprs::bvar(uint32_t i) { return push({ExprKind::BVar, BinderInfo::Default, i}); }
 Idx Exprs::fvar(Idx id) { return push({ExprKind::FVar, BinderInfo::Default, id}); }
+Idx Exprs::nat_lit(const std::string& digits) {
+  ex_.nat_lits.push_back(digits);
+  return push({ExprKind::NatLit, BinderInfo::Default, static_cast<Idx>(ex_.nat_lits.size() - 1)});
+}
 Idx Exprs::sort(Idx level) { return push({ExprKind::Sort, BinderInfo::Default, level}); }
 Idx Exprs::constant(Idx name, const std::vector<Idx>& levels) {
   const Idx first = static_cast<Idx>(ex_.level_lists.size());
@@ -220,6 +224,17 @@ Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vec
     return done[e] = r;
   };
   return go(e);
+}
+
+void Exprs::truncate(const Mark& m) {
+  ex_.exprs.resize(m.exprs);
+  ex_.levels.resize(m.levels);
+  ex_.level_lists.resize(m.level_lists);
+  ex_.nat_lits.resize(m.nat_lits);
+  locals_.resize(m.locals);
+  if (loose_range_.size() > m.exprs) loose_range_.resize(m.exprs);
+  if (has_fvar_.size() > m.exprs) has_fvar_.resize(m.exprs);
+  equal_.clear();
 }
 
 Idx Exprs::mk_app(Idx f, const std::vector<Idx>& args) {

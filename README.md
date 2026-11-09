@@ -6,20 +6,20 @@ The goal is to check large libraries such as Mathlib in little memory.
 
 Status: the checker checks axioms, definitions, theorems, opaques,
 inductive types with their constructors and recursors, and quotient types,
-and computes with recursors (iota) and Quot.lift / Quot.ind; it declines
-nested inductive types and literals for now. On the arena test package: 177
-correct, 0 wrong, 29 declined, 1 timeout (`good/perf/discarded-argument-match`:
-exponential without hash-consing, M4).
+and computes with recursors (iota), Quot.lift / Quot.ind and Nat / String
+literals (one layer at a time, for now); it declines nested inductive types
+and arithmetic on large numbers (GMP comes next). On the arena test package:
+192 correct, 0 wrong, 13 declined, 2 timeouts. Init: 254 s, 448 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Read the ndjson export into flat tables; ids defined before use, no duplicate names | done |
 | M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done: infer with checks, whnf (beta, delta, zeta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
 | M2 | Inductive types (generate the recursor and compare), Quot | done: the types of a block (parameters, indices, universe), constructors (parameters, field universes, positivity, return type), recursors generated and compared with the export (large elimination, K, types, rules), iota (with K and structure eta); Quot (the four built-in types, Eq's shape, the rules of lift and ind) |
-| M3 | Nat / String literals, nested inductives | |
+| M3 | Nat / String literals, nested inductives | in progress: literals as constructors (infer, iota, projections, def eq), with Nat and String checked to be the usual ones; next GMP arithmetic, trusted only for definitions whose fingerprint is Lean's own |
 | M4 | Speed and memory | |
 
-Next: M3, Nat / String literals and nested inductive types.
+Next: GMP arithmetic on literals (M3), then nested inductive types.
 
 ## Build and run
 

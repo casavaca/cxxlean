@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <chrono>
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -37,8 +39,14 @@ int main(int argc, char** argv) {
   std::map<std::string, int> tally;
   std::string first_error;
   static const char* const kKinds[] = {"axiom ", "def   ", "thm   ", "opaque", "quot  ", "induct", "ctor  ", "rec   "};
+  // SMOKE_SLOW=1: print each declaration that takes over half a second, with
+  // the expression nodes it made.
+  const bool slow = std::getenv("SMOKE_SLOW") != nullptr;
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
     const Decl& d = ex.decls[i];
+    const auto start = std::chrono::steady_clock::now();
+    const size_t nodes = ex.exprs.size();
+    if (slow) std::fprintf(stderr, "\r%u %s\033[K", i, ex.name_to_string(d.name).c_str());
     std::string outcome;
     try {
       tc.check_decl(i);
@@ -50,8 +58,13 @@ int main(int argc, char** argv) {
       if (first_error.empty()) first_error = ex.name_to_string(d.name) + ": " + k.what();
     } catch (const std::exception& x) {
       outcome = std::string("CRASH: ") + x.what();
+      if (slow) std::fprintf(stderr, "\rCRASH at %s, %zu nodes before it\n", ex.name_to_string(d.name).c_str(), nodes);
     }
     tally[std::string(kKinds[static_cast<int>(d.kind)]) + "  " + outcome]++;
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    if (slow && (secs > 0.5 || ex.exprs.size() - nodes > 2000000))
+      std::fprintf(stderr, "\r%.1f s  %zu nodes  %s  %s\n", secs, ex.exprs.size() - nodes,
+                   ex.name_to_string(d.name).c_str(), outcome.c_str());
   }
 
   for (const auto& [k, v] : tally) std::printf("%8d  %s\n", v, k.c_str());

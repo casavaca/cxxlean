@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "../src/typecheck.hpp"
 
@@ -53,6 +54,40 @@ std::string verdict(const std::function<void(Export&)>& spoil) {
     }
   }
   return "";
+}
+
+// Like verdict, but going on past declarations that decline, as main does:
+// the first error ("" if none), and the names of the declarations that
+// declined.
+struct Outcome {
+  std::string error;
+  std::vector<std::string> declined;
+  bool checked(const std::string& name) const {
+    for (const std::string& d : declined)
+      if (d == name) return false;
+    return true;
+  }
+};
+[[maybe_unused]] Outcome check_all(const std::function<void(Export&)>& spoil) {
+  Outcome o;
+  Export ex;
+  const int fd = ::open(path, O_RDONLY);
+  const ReadResult r = read_export(fd, ex);
+  ::close(fd);
+  if (r.verdict != Verdict::Accept) return {"read: " + r.message, {}};
+  spoil(ex);
+  TypeChecker tc(ex);
+  for (uint32_t i = 0; i < ex.decls.size(); ++i) {
+    try {
+      tc.check_decl(i);
+    } catch (const KernelError& e) {
+      o.error = e.what();
+      return o;
+    } catch (const NotImplemented&) {
+      o.declined.push_back(ex.name_to_string(ex.decls[i].name));
+    }
+  }
+  return o;
 }
 
 // The file with `spoil` applied is rejected, and the message has `why`.

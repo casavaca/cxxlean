@@ -21,10 +21,8 @@
 // neither changes anything. Keeping delta apart matters later: definitional
 // equality wants to unfold definitions one at a time, lazily.
 //
-// The rules that are not written yet (literals) throw NotImplemented when
-// they would apply, so a result of `whnf` is never a term that some missing
-// rule could still reduce. That keeps a "not a Sort" or "not a Pi" answer
-// trustworthy.
+// Literals (literal.cpp) count as constructors: a rule that needs one opens
+// the literal by one layer, 5 to Nat.succ 4.
 #include "typecheck.hpp"
 
 namespace cxxlean {
@@ -84,7 +82,7 @@ Idx TypeChecker::reduce_proj(Idx e, bool cheap_proj) {
 
 // Field idx of `c`, when c is `S.mk params fields` for the structure `sname`.
 Idx TypeChecker::reduce_proj_core(Idx c, Idx sname, uint32_t idx) {
-  if (x_.kind(c) == ExprKind::StrLit) throw NotImplemented("whnf: projection of a string literal");
+  if (x_.kind(c) == ExprKind::StrLit) c = whnf(string_lit_to_constructor(c));
   const Idx mk = x_.get_app_fn(c);
   if (x_.kind(mk) != ExprKind::Const) return kNone;
   const Decl* ctor = find_decl(x_.const_name(mk));
@@ -161,9 +159,12 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   Idx major = args[major_idx];
   if (rec->k) major = to_cnstr_when_K(*rec, induct, major);
   major = whnf(major);
-  if (x_.kind(major) == ExprKind::NatLit || x_.kind(major) == ExprKind::StrLit)
-    throw NotImplemented("whnf: iota on a literal");
-  major = to_cnstr_when_structure(induct, major);
+  if (x_.kind(major) == ExprKind::NatLit)
+    major = nat_lit_to_constructor(major);  // 5 is succ 4
+  else if (x_.kind(major) == ExprKind::StrLit)
+    major = whnf(string_lit_to_constructor(major));
+  else
+    major = to_cnstr_when_structure(induct, major);
 
   // The rule for the major premise's constructor.
   const Idx c = x_.get_app_fn(major);
@@ -242,6 +243,10 @@ Idx TypeChecker::whnf(Idx e) {
   Idx t = e;
   while (true) {
     t = whnf_core(t);
+    if (const Idx v = reduce_nat(t); v != kNone) {  // Nat.succ 4 is 5
+      t = v;
+      break;
+    }
     const Idx next = unfold_definition(t);
     if (next == kNone) break;
     t = next;

@@ -104,6 +104,7 @@ class Exprs {
   Idx binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
   Idx proj(Idx sname, uint32_t idx, Idx e);
   Idx let(Idx name, Idx type, Idx value, Idx body);
+  Idx nat_lit(const std::string& digits);  // a Nat literal, in decimal
 
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.
@@ -142,6 +143,17 @@ class Exprs {
   // (the official expr_eq_fn). Used to compare what the export declares with
   // what the kernel builds itself: recursors, Quot.
   bool is_equal(Idx a, Idx b, const Levels& lv);
+
+  // --- reclaiming ------------------------------------------------------------
+  // The sizes of the tables new terms go into, and dropping everything made
+  // after such a mark (TypeChecker::check_decl, after each declaration).
+  struct Mark {
+    size_t exprs, levels, level_lists, nat_lits, locals;
+  };
+  Mark mark() const {
+    return {ex_.exprs.size(), ex_.levels.size(), ex_.level_lists.size(), ex_.nat_lits.size(), locals_.size()};
+  }
+  void truncate(const Mark& m);
 
   // --- universe parameters -------------------------------------------------
   // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every

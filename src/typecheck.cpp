@@ -7,7 +7,7 @@ namespace cxxlean {
 Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
   auto& cache = infer_cache_[infer_only];
   if (auto it = cache.find(e); it != cache.end()) return it->second;
-  Idx t;
+  Idx t = kNone;
   switch (x_.kind(e)) {
     case ExprKind::Sort:
       if (!infer_only) check_level(x_.sort_level(e));
@@ -25,7 +25,8 @@ Idx TypeChecker::infer_type_core(Idx e, bool infer_only) {
       // Binders are opened with FVars before the checker goes under them, so
       // a bvar here is not bound by anything.
       throw KernelError("loose bound variable #" + std::to_string(x_.bvar_idx(e)));
-    default: throw NotImplemented("infer: literals");
+    case ExprKind::NatLit:
+    case ExprKind::StrLit: t = infer_lit(e); break;
   }
   return cache[e] = t;
 }
