@@ -39,6 +39,24 @@ namespace cxxlean {
 
 namespace {
 constexpr Idx kAnon = 0;
+
+// Fingerprints of Lean's own Nat functions, one line per function and Lean
+// version: {name, version, SHA-256}. Made by tools/nat_fingerprints.sh.
+struct NatFingerprint {
+  const char* op;
+  const char* version;
+  const char* hex;
+};
+constexpr NatFingerprint kNatFingerprints[] = {
+#include "nat_fingerprints.inc"
+};
+
+// Numbers above this many bytes are not worth computing: decline. (The
+// official kernel has the same bound, LEAN_NAT_MAX_SIZE, but rejects.)
+constexpr size_t kMaxNatBytes = size_t{128} << 20;
+void check_size(size_t bits) {
+  if (bits / 8 > kMaxNatBytes) throw NotImplemented("literals: a number too big to compute");
+}
 }  // namespace
 
 // The constants literals are made of, found by name once (or kNone).
@@ -57,7 +75,13 @@ const TypeChecker::LitConsts& TypeChecker::lit_consts() {
       else if (n == "List") lit_.list = d.name;
       else if (n == "List.nil") lit_.nil = d.name;
       else if (n == "List.cons") lit_.cons = d.name;
+      else if (n == "Bool.true") lit_.bool_true = d.name;
+      else if (n == "Bool.false") lit_.bool_false = d.name;
+      for (int k = 0; k < kNumGmpOps; ++k)
+        if (n == kGmpOps[k]) lit_.ops[k] = d.name;
     }
+    for (Idx& op : lit_.ops)
+      if (op == 0) op = kNone;
   }
   return lit_;
 }
@@ -205,22 +229,90 @@ TypeChecker::LBool TypeChecker::try_string_lit_expansion(Idx t, Idx s) {
   return LBool::Undef;
 }
 
-// Nat.succ n with n a literal (or Nat.zero): the literal n + 1. kNone
-// otherwise. (The official reduce_nat; the arithmetic comes next.)
+// Whether GMP may compute kGmpOps[op]: the declaration must be visible
+// and its fingerprint one of Lean's own (fingerprint.cpp). Otherwise the
+// function is unfolded like any other.
+bool TypeChecker::gmp_trusted(int op) {
+  const Decl* d = visible_decl(lit_consts().ops[op]);
+  if (!d) return false;
+  if (lit_.trusted[op] == 0) {
+    const std::string hex = to_hex(decl_fingerprint(static_cast<uint32_t>(d - ex_.decls.data())));
+    lit_.trusted[op] = 2;
+    for (const NatFingerprint& f : kNatFingerprints)
+      if (kGmpOps[op] == std::string(f.op) && hex == f.hex) lit_.trusted[op] = 1;
+  }
+  return lit_.trusted[op] == 1;
+}
+
+// The official reduce_nat: Nat.succ n, and the functions of kGmpOps on two
+// arguments, when the arguments compute to literals. The result is a
+// literal (or Bool.true / Bool.false for beq and ble). kNone otherwise.
 Idx TypeChecker::reduce_nat(Idx e) {
   if (x_.kind(e) != ExprKind::App) return kNone;
   const Idx f = x_.app_fn(e);
-  if (x_.kind(f) != ExprKind::Const || x_.const_name(f) != lit_consts().succ || lit_.succ == kNone) return kNone;
-  const Idx arg = whnf(x_.app_arg(e));
-  if (x_.kind(arg) == ExprKind::NatLit) {
+  const LitConsts& c = lit_consts();
+  // A literal, or Nat.zero: its value.
+  auto value = [&](Idx t, mpz_class& v) {
+    if (x_.kind(t) == ExprKind::NatLit) {
+      v = mpz_class(x_.lit_value(t));
+      return true;
+    }
+    v = 0;
+    return is_nat_zero(t);
+  };
+
+  if (x_.kind(f) == ExprKind::Const && x_.const_name(f) == c.succ && c.succ != kNone) {
+    mpz_class v;
+    if (!value(whnf(x_.app_arg(e)), v)) return kNone;
     check_nat_type();
-    return x_.nat_lit(mpz_class(mpz_class(x_.lit_value(arg)) + 1).get_str());
+    return x_.nat_lit(mpz_class(v + 1).get_str());
   }
-  if (is_nat_zero(arg)) {
-    check_nat_type();
-    return x_.nat_lit("1");
+
+  if (x_.kind(f) != ExprKind::App) return kNone;
+  const Idx g = x_.app_fn(f);
+  if (x_.kind(g) != ExprKind::Const) return kNone;
+  int op = -1;
+  for (int k = 0; k < kNumGmpOps; ++k)
+    if (c.ops[k] == x_.const_name(g)) op = k;
+  if (op < 0 || !gmp_trusted(op)) return kNone;
+  mpz_class a, b;
+  if (!value(whnf(x_.app_arg(f)), a)) return kNone;
+  if (!value(whnf(x_.app_arg(e)), b)) return kNone;
+  check_nat_type();
+
+  const size_t abits = mpz_sizeinbase(a.get_mpz_t(), 2), bbits = mpz_sizeinbase(b.get_mpz_t(), 2);
+  mpz_class r;
+  switch (op) {
+    case 0: check_size(std::max(abits, bbits) + 1); r = a + b; break;  // add
+    case 1: r = a >= b ? mpz_class(a - b) : mpz_class(0); break;        // sub, cut off at 0
+    case 2: check_size(abits + bbits); r = a * b; break;                // mul
+    case 3: r = b == 0 ? mpz_class(0) : mpz_class(a / b); break;        // div; x / 0 = 0
+    case 4: r = b == 0 ? a : mpz_class(a % b); break;                   // mod; x % 0 = x
+    case 5: mpz_gcd(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case 6:  // beq
+    case 7:  // ble
+      if (c.bool_true == kNone || c.bool_false == kNone) return kNone;
+      return x_.constant((op == 6 ? a == b : a <= b) ? c.bool_true : c.bool_false, {});
+    case 8: mpz_and(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case 9: mpz_ior(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case 10: mpz_xor(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case 11:  // shiftLeft: a * 2^b
+      if (!b.fits_ulong_p()) throw NotImplemented("literals: a number too big to compute");
+      check_size(abits + b.get_ui());
+      mpz_mul_2exp(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
+      break;
+    case 12:  // shiftRight: a / 2^b
+      if (!b.fits_ulong_p() || b.get_ui() >= abits) r = 0;
+      else mpz_fdiv_q_2exp(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
+      break;
+    case 13:  // pow
+      if (!b.fits_ulong_p()) throw NotImplemented("literals: a number too big to compute");
+      // b alone first: abits * b could overflow.
+      if (a > 1) check_size(b.get_ui() > kMaxNatBytes * 8 ? b.get_ui() : abits * b.get_ui());
+      mpz_pow_ui(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
+      break;
   }
-  return kNone;
+  return x_.nat_lit(r.get_str());
 }
 
 }  // namespace cxxlean

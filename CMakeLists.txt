@@ -24,6 +24,8 @@ add_library(cxxlean_core STATIC
   src/inductive.cpp
   src/quot.cpp
   src/literal.cpp
+  src/sha256.cpp
+  src/fingerprint.cpp
 )
 find_library(GMP_LIB gmp REQUIRED)
 find_library(GMPXX_LIB gmpxx REQUIRED)
@@ -31,6 +33,9 @@ target_link_libraries(cxxlean_core ${GMPXX_LIB} ${GMP_LIB})
 
 add_executable(cxxlean src/main.cpp)
 target_link_libraries(cxxlean cxxlean_core)
+
+add_executable(nat_fingerprints tools/nat_fingerprints.cpp)
+target_link_libraries(nat_fingerprints cxxlean_core)
 
 add_executable(infer_smoke tools/infer_smoke.cpp)
 target_link_libraries(infer_smoke cxxlean_core)

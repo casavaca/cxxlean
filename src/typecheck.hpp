@@ -29,6 +29,7 @@
 
 #include "expr.hpp"
 #include "level.hpp"
+#include "sha256.hpp"
 
 namespace cxxlean {
 
@@ -41,6 +42,13 @@ struct KernelError : std::runtime_error {
 struct NotImplemented : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
+
+// The Nat functions the kernel computes with GMP when their arguments are
+// literals, as the official reduce_nat does (literal.cpp), in this order.
+inline constexpr const char* kGmpOps[] = {"Nat.add", "Nat.sub",  "Nat.mul", "Nat.div",       "Nat.mod",
+                                          "Nat.gcd", "Nat.beq",  "Nat.ble", "Nat.land",      "Nat.lor",
+                                          "Nat.xor", "Nat.shiftLeft", "Nat.shiftRight", "Nat.pow"};
+inline constexpr int kNumGmpOps = 14;
 
 class TypeChecker {
  public:
@@ -64,6 +72,10 @@ class TypeChecker {
   // Definitional equality: do `t` and `s` compute to the same thing? Both
   // must be closed. See defeq.cpp.
   bool is_def_eq(Idx t, Idx s);
+
+  // The fingerprint of declaration i: a hash of everything it means,
+  // including what it uses. See fingerprint.cpp.
+  Hash decl_fingerprint(uint32_t i);
 
   Exprs& exprs() { return x_; }
   Levels& levels() { return lv_; }
@@ -93,6 +105,7 @@ class TypeChecker {
   void check_level(Idx l) const;
 
   void check_decl_core(uint32_t i);
+  static constexpr size_t kMaxDeclTerms = size_t{1} << 26;
 
   // inductive.cpp: checks the inductive block `block` of the export.
   // AddInductive, the official add_inductive_fn, does the work.
@@ -104,7 +117,11 @@ class TypeChecker {
     Idx nat = kNone, zero = kNone, succ = kNone, string = kNone, of_list = kNone, chr = kNone, of_nat = kNone,
         list = kNone, nil = kNone, cons = kNone;
     int nat_ok = 0, string_ok = 0;  // shape checked: 0 not yet, 1 fine, 2 not the usual one
+    Idx bool_true = kNone, bool_false = kNone;
+    Idx ops[kNumGmpOps] = {};      // the names of kGmpOps (kNone if absent)
+    int trusted[kNumGmpOps] = {};  // fingerprint checked: 0 not yet, 1 Lean's own, 2 not
   };
+  bool gmp_trusted(int op);
   const LitConsts& lit_consts();
   const Decl* visible_decl(Idx name) const;
   void check_nat_type();
@@ -120,8 +137,21 @@ class TypeChecker {
   // is_nat_succ). Arithmetic on large numbers this way would never end;
   // past kLitSteps the declaration declines until GMP does it.
   uint64_t lit_steps_ = 0;
-  static constexpr uint64_t kLitSteps = 1000;
+  static constexpr uint64_t kLitSteps = 100000;
   void count_lit_step();
+
+  // fingerprint.cpp.
+  uint32_t member_index(uint32_t d) const;
+  Hash level_fp(Idx l);
+  Hash expr_fp(Idx e, uint32_t block);
+  Hash block_fp(uint32_t b);
+  void ref_fp(struct Hasher& h, Idx name, uint32_t block);
+  void header_fp(struct Hasher& h, const Decl& d);
+  std::vector<uint8_t> fp_state_;  // 0 not yet, 1 being computed, 2 done
+  std::vector<Hash> fp_;
+  std::unordered_map<uint64_t, Hash> expr_fp_;  // key: (block + 1) << 32 | node
+  std::unordered_map<Idx, Hash> level_fp_;
+  std::unordered_map<uint32_t, Hash> block_fp_;
 
   // quot.cpp: the four built-in constants of quotient types.
   void check_quot(uint32_t i);

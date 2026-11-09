@@ -16,6 +16,7 @@
 // nameless" representation, the one the official Lean kernel uses.
 #pragma once
 
+#include <stdexcept>
 #include <unordered_set>
 #include <vector>
 
@@ -91,6 +92,12 @@ class ScratchMap {
   uint32_t gen_ = 1;
   unsigned bits_ = 0;
   size_t count_ = 0;
+};
+
+// Thrown by Exprs when a declaration makes more terms than it may (see
+// Exprs::set_limit); the checker declines the declaration.
+struct TooManyTerms : std::runtime_error {
+  TooManyTerms() : std::runtime_error("too many terms for one declaration") {}
 };
 
 class Exprs {
@@ -216,6 +223,8 @@ class Exprs {
     return {ex_.exprs.size(), ex_.levels.size(), ex_.level_lists.size(), ex_.nat_lits.size(), locals_.size()};
   }
   void truncate(const Mark& m);
+  // Making a node past this many in the table throws TooManyTerms.
+  void set_limit(size_t n) { limit_ = n; }
 
   // --- universe parameters -------------------------------------------------
   // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every
@@ -233,6 +242,7 @@ class Exprs {
   const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
   Levels* lp_lv_ = nullptr;
   ScratchMap inst_done_, abs_done_, lp_done_;
+  size_t limit_ = SIZE_MAX;
 
   Idx push(const ExprNode& n);
   Idx mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body);

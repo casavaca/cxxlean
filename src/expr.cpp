@@ -8,6 +8,7 @@
 namespace cxxlean {
 
 Idx Exprs::push(const ExprNode& n) {
+  if (ex_.exprs.size() >= limit_) throw TooManyTerms();
   ex_.exprs.push_back(n);
   return static_cast<Idx>(ex_.exprs.size() - 1);
 }
