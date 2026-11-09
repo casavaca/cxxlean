@@ -16,6 +16,7 @@
 #include <vector>
 #include <string>
 
+#include "../src/stack.hpp"
 #include "../src/typecheck.hpp"
 
 using namespace cxxlean;
@@ -50,6 +51,7 @@ int main(int argc, char** argv) {
   const char* only = std::getenv("SMOKE_ONLY");
   std::unordered_map<Idx, uint64_t> counts;
   if (only) tc.count_unfolds(&counts);
+  run_with_stack(kStackBytes, [&] {  // as cxxlean does (stack.hpp)
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
     const Decl& d = ex.decls[i];
     if (only && ex.name_to_string(d.name) != only) continue;
@@ -78,6 +80,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "\r%.1f s  %zu nodes  %s  %s\n", secs, made, ex.name_to_string(d.name).c_str(),
                    outcome.c_str());
   }
+  });
 
   for (const auto& [k, v] : tally) std::printf("%8d  %s\n", v, k.c_str());
   if (only) {

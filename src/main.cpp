@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string>
 
+#include "stack.hpp"
 #include "typecheck.hpp"
 
 namespace {
@@ -70,20 +71,31 @@ int main(int argc, char** argv) {
   // wrong, so it is rejected at once. A declaration we cannot check yet does
   // not stop us: a later one may still be wrong. Only when every declaration
   // checked is the file accepted.
-  cxxlean::TypeChecker tc(ex);
-  std::string declined;
-  for (uint32_t i = 0; i < ex.decls.size(); ++i) {
-    const std::string name = ex.name_to_string(ex.decls[i].name);
-    try {
-      tc.check_decl(i);
-    } catch (const cxxlean::KernelError& e) {
-      return finish(cxxlean::Verdict::Reject, name + ": " + e.what());
-    } catch (const cxxlean::NotImplemented& e) {
-      if (declined.empty()) declined = name + ": " + e.what();
-    } catch (const std::exception& e) {
-      return finish(cxxlean::Verdict::Error, name + ": internal error: " + e.what());
-    }
+  // On a thread with a large stack: deep terms need deep recursion (stack.hpp).
+  cxxlean::Verdict verdict = cxxlean::Verdict::Accept;
+  std::string msg;
+  try {
+    cxxlean::run_with_stack(cxxlean::kStackBytes, [&] {
+      cxxlean::TypeChecker tc(ex);
+      for (uint32_t i = 0; i < ex.decls.size(); ++i) {
+        const std::string name = ex.name_to_string(ex.decls[i].name);
+        try {
+          tc.check_decl(i);
+        } catch (const cxxlean::KernelError& e) {
+          verdict = cxxlean::Verdict::Reject;
+          msg = name + ": " + e.what();
+          return;
+        } catch (const cxxlean::NotImplemented& e) {
+          if (msg.empty()) verdict = cxxlean::Verdict::Decline, msg = name + ": " + e.what();
+        } catch (const std::exception& e) {
+          verdict = cxxlean::Verdict::Error;
+          msg = name + ": internal error: " + e.what();
+          return;
+        }
+      }
+    });
+  } catch (const std::exception& e) {
+    return finish(cxxlean::Verdict::Error, e.what());
   }
-  if (!declined.empty()) return finish(cxxlean::Verdict::Decline, declined);
-  return finish(cxxlean::Verdict::Accept, "");
+  return finish(verdict, msg);
 }

@@ -30,7 +30,8 @@ add_library(cxxlean_core STATIC
 )
 find_library(GMP_LIB gmp REQUIRED)
 find_library(GMPXX_LIB gmpxx REQUIRED)
-target_link_libraries(cxxlean_core ${GMPXX_LIB} ${GMP_LIB})
+find_package(Threads REQUIRED)
+target_link_libraries(cxxlean_core ${GMPXX_LIB} ${GMP_LIB} Threads::Threads)
 
 add_executable(cxxlean src/main.cpp)
 target_link_libraries(cxxlean cxxlean_core)
