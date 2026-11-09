@@ -33,6 +33,7 @@ void TypeChecker::check_decl(uint32_t i) {
     infer_cache_[0].clear();
     infer_cache_[1].clear();
     whnf_cache_.clear();
+    lparams_cache_.clear();
     eqv_success_.clear();
     eqv_failure_.clear();
   };

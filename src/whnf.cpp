@@ -120,7 +120,24 @@ Idx TypeChecker::unfold_definition(Idx e) {
   const Decl* d = is_delta(e);
   if (!d) return kNone;
   record_unfold(d->name);
-  return x_.instantiate_lparams(d->value, d->lparams, x_.const_levels(e), lv_);
+  return instantiate_value_lparams(*d, e);
+}
+
+// The value of `c.{us}`, the official instantiate_value_lparams.
+Idx TypeChecker::instantiate_value_lparams(const Decl& d, Idx c) { return lparams_of(d.value, d, c, 0); }
+
+// `e`, a term of declaration d, with d's universe parameters set to the
+// levels of the Const node `c`: its value (which = 0) or the right side of
+// its rule i (which = i + 1). A program that computes unfolds the same
+// constant at the same levels again and again, and each time the result is
+// the same term: so it is made once per Const node, and remembered.
+Idx TypeChecker::lparams_of(Idx e, const Decl& d, Idx c, uint32_t which) {
+  if (d.lparams.empty()) return e;
+  const uint64_t key = (uint64_t{c} << 32) | which;
+  if (auto it = lparams_cache_.find(key); it != lparams_cache_.end()) return it->second;
+  const Idx v = x_.instantiate_lparams(e, d.lparams, x_.const_levels(c), lv_);
+  lparams_cache_[key] = v;
+  return v;
 }
 
 // A recursor that computes: Quot.lift and Quot.ind on Quot.mk (quot.cpp),
@@ -173,14 +190,15 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   const Idx c = x_.get_app_fn(major);
   if (x_.kind(c) != ExprKind::Const) return kNone;  // stuck: a variable, …
   const RecRule* rule = nullptr;
-  for (const RecRule& r : rec->rules)
-    if (r.ctor == x_.const_name(c)) rule = &r;
+  uint32_t rule_idx = 0;
+  for (uint32_t i = 0; i < rec->rules.size(); ++i)
+    if (rec->rules[i].ctor == x_.const_name(c)) rule = &rec->rules[i], rule_idx = i;
   if (!rule) return kNone;
   const std::vector<Idx> fields = x_.get_app_args(major);
   if (rule->nfields > fields.size()) return kNone;  // a constructor not fully applied
   if (x_.const_num_levels(fn) != rec->lparams.size()) return kNone;  // infer rejects this
 
-  Idx r = x_.instantiate_lparams(rule->rhs, rec->lparams, x_.const_levels(fn), lv_);
+  Idx r = lparams_of(rule->rhs, *rec, fn, rule_idx + 1);
   for (size_t i = 0; i < nstart; ++i) r = x_.app(r, args[i]);
   for (size_t i = fields.size() - rule->nfields; i < fields.size(); ++i) r = x_.app(r, fields[i]);
   for (size_t i = major_idx + 1; i < args.size(); ++i) r = x_.app(r, args[i]);

@@ -54,6 +54,17 @@ void relocate_map(Map& cache, const Exprs::Relocation& moved) {
   cache.swap(out);
 }
 
+// A cache whose key is a node and 32 more bits (lparams_of in whnf.cpp).
+void relocate_keyed(std::unordered_map<uint64_t, Idx>& cache, const Exprs::Relocation& moved) {
+  std::unordered_map<uint64_t, Idx> out;
+  out.reserve(cache.size());
+  for (const auto& [k, v] : cache) {
+    const Idx c = moved(static_cast<Idx>(k >> 32)), v2 = moved(v);
+    if (c != kNone && v2 != kNone) out.emplace((uint64_t{c} << 32) | (k & 0xFFFFFFFFu), v2);
+  }
+  cache.swap(out);
+}
+
 // The pairs of def eq's caches (pair_key in defeq.cpp). Kept nodes keep
 // their order, so a pair's smaller node stays the smaller one.
 void relocate_pairs(std::unordered_set<uint64_t>& cache, const Exprs::Relocation& moved) {
@@ -77,10 +88,11 @@ void TypeChecker::collect_core(Region& r, std::initializer_list<Idx*> roots) {
   relocate_map(infer_cache_[0], moved);
   relocate_map(infer_cache_[1], moved);
   relocate_map(whnf_cache_, moved);
+  relocate_keyed(lparams_cache_, moved);
   relocate_pairs(eqv_success_, moved);
   relocate_pairs(eqv_failure_, moved);
   const size_t caches = infer_cache_[0].size() + infer_cache_[1].size() + whnf_cache_.size() +
-                        eqv_success_.size() + eqv_failure_.size();
+                        lparams_cache_.size() + eqv_success_.size() + eqv_failure_.size();
   const size_t kept = ex_.exprs.size() - r.mark.exprs;
   r.next = ex_.exprs.size() + std::max(kRegionMin, kept + caches);
 }

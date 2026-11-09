@@ -204,6 +204,9 @@ class TypeChecker {
   Idx to_cnstr_when_structure(Idx induct, Idx e);
   const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
+  Idx instantiate_value_lparams(const Decl& d, Idx c);
+  Idx lparams_of(Idx e, const Decl& d, Idx c, uint32_t which);
+  std::unordered_map<uint64_t, Idx> lparams_cache_;  // key: Const node << 32 | which
 
   // defeq.cpp. LBool is a yes / no / "this test cannot tell".
   enum class LBool : uint8_t { False, True, Undef };
