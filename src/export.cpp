@@ -459,6 +459,11 @@ void poisoned_read(const char* what, size_t i, size_t size) {
   std::abort();
 }
 
+void poison_failed(const char* what) {
+  std::fprintf(stderr, "poisoned build check failed: %s\n", what);
+  std::abort();
+}
+
 void Export::set_info(Idx e) {
   ExprNode& n = exprs[e];
   // Under a binder, bvar 0 is bound, so the body's range counts one less.

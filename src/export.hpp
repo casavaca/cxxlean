@@ -92,6 +92,8 @@ inline void kill(ExprNode& n) { n = ExprNode{.kind = kDeadExpr}; }
 inline void kill(LevelNode& n) { n = LevelNode{.kind = kDeadLevel}; }
 
 [[noreturn]] void poisoned_read(const char* what, size_t i, size_t size);
+// The test build's other checks (Exprs::instantiate_rev, …) stop here.
+[[noreturn]] void poison_failed(const char* what);
 
 #ifdef CXXLEAN_POISON
 template <class T>

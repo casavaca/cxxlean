@@ -106,7 +106,21 @@ Idx Exprs::instantiate_rev(Idx body, uint32_t n, const Idx* s) {
   inst_s_ = s;
   inst_n_ = n;
   inst_done_.reset();
-  return instantiate_go(body, 0);
+  const Idx r = instantiate_go(body, 0);
+  if constexpr (kPoison) {
+    // The test build checks the shortcut against the definition: the values
+    // are closed, and putting them in all at once is putting them in one at
+    // a time, the innermost binder's first. Hash-consing makes the two
+    // results the same node.
+    for (uint32_t i = 0; i < n; ++i)
+      if (loose_bvar_range(s[i]) != 0) poison_failed("instantiate_rev: a value has a loose bvar");
+    if (n > 1) {
+      Idx one = body;
+      for (uint32_t i = n; i-- > 0;) one = instantiate(one, s[i]);
+      if (one != r) poison_failed("instantiate_rev differs from instantiating one at a time");
+    }
+  }
+  return r;
 }
 
 Idx Exprs::instantiate_go(Idx e, uint32_t depth) {
@@ -157,7 +171,14 @@ Idx Exprs::abstract(Idx e, uint32_t n, const Idx* fvars) {
   abs_pos_.reset();
   for (uint32_t i = 0; i < n; ++i) abs_pos_.insert(fvar_id(fvars[i]), i);
   abs_done_.reset();
-  return abstract_go(e, 0);
+  const Idx r = abstract_go(e, 0);
+  if constexpr (kPoison) {
+    // The test build checks that instantiate_rev undoes it, on a closed e.
+    if (loose_bvar_range(e) != 0) poison_failed("abstract: the term has a loose bvar");
+    const std::vector<Idx> vars(fvars, fvars + n);  // instantiate_rev may be handed the same array
+    if (instantiate_rev(r, n, vars.data()) != e) poison_failed("instantiate_rev does not undo abstract");
+  }
+  return r;
 }
 
 Idx Exprs::abstract_go(Idx e, uint32_t depth) {
