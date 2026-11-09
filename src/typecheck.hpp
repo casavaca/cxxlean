@@ -140,10 +140,13 @@ class TypeChecker {
   Idx reduce_nat(Idx e);
   LitConsts lit_;
   // Literals opened one layer so far in this declaration (nat_lit_to_constructor,
-  // is_nat_succ). Arithmetic on large numbers this way would never end;
-  // past kLitSteps the declaration declines until GMP does it.
+  // is_nat_succ). GMP does the arithmetic of trusted Nat functions; this
+  // counts what is left, structural recursion on literals (List.get! at
+  // index n opens n). Past kLitSteps the declaration declines rather than
+  // recurse on a huge literal without end. Arena's magma tests take some
+  // 250000 steps (the official kernel's own count).
   uint64_t lit_steps_ = 0;
-  static constexpr uint64_t kLitSteps = 100000;
+  static constexpr uint64_t kLitSteps = 10000000;
   void count_lit_step();
 
   // fingerprint.cpp.

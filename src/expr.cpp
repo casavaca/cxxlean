@@ -301,6 +301,7 @@ void Exprs::truncate(const Mark& m) {
   locals_.resize(m.locals);
   if (loose_range_.size() > m.exprs) loose_range_.resize(m.exprs);
   if (has_fvar_.size() > m.exprs) has_fvar_.resize(m.exprs);
+  if (struct_hash_.size() > m.exprs) struct_hash_.resize(m.exprs);
   equal_.clear();
 }
 
@@ -317,8 +318,31 @@ Idx Exprs::mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
   return body;
 }
 
+uint64_t Exprs::struct_hash(Idx e) {
+  if (const uint64_t h = slot(struct_hash_, e, uint64_t{0}); h != 0) return h;
+  const ExprNode n = ex_.exprs[e];
+  uint64_t h = mix(0, static_cast<uint64_t>(n.kind));
+  switch (n.kind) {
+    case ExprKind::BVar:
+    case ExprKind::FVar: h = mix(h, n.a); break;
+    case ExprKind::Sort: break;                            // levels compare by normal form
+    case ExprKind::Const: h = mix(mix(h, n.a), n.c); break;  // the name, the number of levels
+    case ExprKind::App: h = mix(mix(h, struct_hash(n.a)), struct_hash(n.b)); break;
+    case ExprKind::Lam:
+    case ExprKind::Pi: h = mix(mix(h, struct_hash(n.b)), struct_hash(n.c)); break;
+    case ExprKind::Let: h = mix(mix(mix(h, struct_hash(n.b)), struct_hash(n.c)), struct_hash(n.d)); break;
+    case ExprKind::Proj: h = mix(mix(mix(h, n.a), n.b), struct_hash(n.c)); break;
+    case ExprKind::NatLit:
+    case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(lit_value(e))); break;
+    case ExprKind::MData: h = struct_hash(n.a); break;
+  }
+  h |= 1;  // never 0, which marks "not computed"
+  return slot(struct_hash_, e, uint64_t{0}) = h;
+}
+
 bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
   if (a == b) return true;
+  if (struct_hash(a) != struct_hash(b)) return false;
   const uint64_t key = (uint64_t{a} << 32) | b;
   if (equal_.count(key)) return true;
   const ExprNode m = ex_.exprs[a], n = ex_.exprs[b];

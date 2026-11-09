@@ -71,7 +71,11 @@ bool TypeChecker::is_def_eq(Idx t, Idx s) {
 
 // The cases that need no computation. Undef: this test cannot tell.
 TypeChecker::LBool TypeChecker::quick_is_def_eq(Idx t, Idx s) {
-  if (t == s) return LBool::True;
+  // The same term, as the official kernel's structural `t == s`: hash-consing
+  // makes equal terms one node only among the terms made in this
+  // declaration, so a term made here and one from the export are compared
+  // node by node (struct_hash rejects most unequal pairs at once).
+  if (t == s || x_.is_equal(t, s, lv_)) return LBool::True;
   const ExprKind k = x_.kind(t);
   if (k != x_.kind(s)) return LBool::Undef;
   auto lbool = [](bool b) { return b ? LBool::True : LBool::False; };
@@ -82,9 +86,6 @@ TypeChecker::LBool TypeChecker::quick_is_def_eq(Idx t, Idx s) {
     case ExprKind::MData: return lbool(is_def_eq(x_.mdata_expr(t), x_.mdata_expr(s)));
     case ExprKind::NatLit:
     case ExprKind::StrLit: return lbool(x_.lit_value(t) == x_.lit_value(s));
-    // The official kernel starts with a structural `t == s`, which its hashes
-    // make cheap. Without hashes we only catch the two leaf cases here; equal
-    // compound terms are found by congruence later.
     case ExprKind::Const:
       if (x_.const_name(t) == x_.const_name(s) && is_def_eq_levels(t, s)) return LBool::True;
       return LBool::Undef;
