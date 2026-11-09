@@ -29,6 +29,27 @@ namespace cxxlean {
 
 Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
   switch (x_.kind(e)) {
+    case ExprKind::App:
+    case ExprKind::Proj:
+    case ExprKind::Let: break;  // below
+    case ExprKind::MData: return whnf_core(x_.mdata_expr(e), cheap_proj);
+    case ExprKind::FVar: {
+      // zeta for a variable made by infer_let: it stands for its value.
+      const Idx value = x_.local(e).value;
+      return value == kNone ? e : whnf_core(value, cheap_proj);
+    }
+    default:
+      // Sort, Pi, Lam, Const, BVar and literals are already in whnf as far
+      // as whnf_core goes. A Const may still unfold: that is delta, in whnf.
+      return e;
+  }
+
+  // A node always has the same whnf_core, as the official kernel's cache
+  // says. A result found with cheap_proj is reduced less, so only the full
+  // one is stored; either may be returned, as def eq accepts both.
+  if (auto it = whnf_core_cache_.find(e); it != whnf_core_cache_.end()) return it->second;
+  Idx r = e;
+  switch (x_.kind(e)) {
     case ExprKind::App: {
       // `f a b`: put the head f in whnf first; the lambda that a goes into
       // may only appear then.
@@ -43,34 +64,29 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
         while (m < args.size() && x_.kind(b) == ExprKind::Lam) b = x_.binding_body(b), ++m;
         b = x_.instantiate(b, m, args.data());
         for (size_t i = m; i < args.size(); ++i) b = x_.app(b, args[i]);
-        return whnf_core(b, cheap_proj);
+        r = whnf_core(b, cheap_proj);
+      } else if (f == f0) {
+        // The head does not move: a recursor may still compute. (Not
+        // stored, as in the official kernel.)
+        const Idx red = reduce_recursor(e);
+        return red == kNone ? e : whnf_core(red, cheap_proj);
+      } else {
+        Idx b = f;
+        for (Idx a : args) b = x_.app(b, a);
+        r = whnf_core(b, cheap_proj);
       }
-      if (f == f0) {
-        // The head does not move: a recursor may still compute.
-        const Idx r = reduce_recursor(e);
-        return r == kNone ? e : whnf_core(r, cheap_proj);
-      }
-      Idx b = f;
-      for (Idx a : args) b = x_.app(b, a);
-      return whnf_core(b, cheap_proj);
+      break;
     }
-    case ExprKind::Proj: {
-      const Idx r = reduce_proj(e, cheap_proj);
-      return r == kNone ? e : whnf_core(r, cheap_proj);
-    }
-    case ExprKind::MData: return whnf_core(x_.mdata_expr(e), cheap_proj);
+    case ExprKind::Proj:
+      if (const Idx p = reduce_proj(e, cheap_proj); p != kNone) r = whnf_core(p, cheap_proj);
+      break;
     case ExprKind::Let:  // zeta. The value is closed, as `instantiate` requires.
-      return whnf_core(x_.instantiate(x_.let_body(e), x_.let_value(e)), cheap_proj);
-    case ExprKind::FVar: {
-      // zeta for a variable made by infer_let: it stands for its value.
-      const Idx value = x_.local(e).value;
-      return value == kNone ? e : whnf_core(value, cheap_proj);
-    }
-    default:
-      // Sort, Pi, Lam, Const, BVar and literals are already in whnf as far
-      // as whnf_core goes. A Const may still unfold: that is delta, below.
-      return e;
+      r = whnf_core(x_.instantiate(x_.let_body(e), x_.let_value(e)), cheap_proj);
+      break;
+    default: break;
   }
+  if (!cheap_proj) whnf_core_cache_[e] = r;
+  return r;
 }
 
 // proj. Computes the structure under `p.i` until it shows its constructor,
