@@ -87,12 +87,12 @@ Idx TypeChecker::infer_app(Idx e, bool infer_only) {
     uint32_t j = 0;  // args[j…i) are not put in yet
     for (uint32_t i = 0; i < args.size(); ++i) {
       if (x_.kind(f_type) != ExprKind::Pi) {
-        f_type = ensure_pi(x_.instantiate(f_type, i - j, args.data() + j));
+        f_type = ensure_pi(x_.instantiate_rev(f_type, i - j, args.data() + j));
         j = i;
       }
       f_type = x_.binding_body(f_type);
     }
-    return x_.instantiate(f_type, static_cast<uint32_t>(args.size()) - j, args.data() + j);
+    return x_.instantiate_rev(f_type, static_cast<uint32_t>(args.size()) - j, args.data() + j);
   }
   const Idx f_type = ensure_pi(infer_type_core(x_.app_fn(e), infer_only));
   if (!infer_only) {
@@ -120,40 +120,73 @@ Idx TypeChecker::infer_app(Idx e, bool infer_only) {
   return x_.instantiate(x_.binding_body(f_type), x_.app_arg(e));
 }
 
+// A run of binders is opened all at once, as in the official kernel: a
+// fresh variable for each, whose type is the binder's domain with the
+// variables before it put in (instantiate_rev), and the body opened once at
+// the end. Opening the body at every binder would copy it once per binder:
+// for a run of n binders, n copies of what is under them.
+//
+// fun (x₁ : A₁) … (xₙ : Aₙ) => b  :  (x₁ : A₁) → … → (xₙ : Aₙ) → B
+// where B is the type of b. Each domain must be a type; check it before its
+// variable is made.
 Idx TypeChecker::infer_lambda(Idx e, bool infer_only) {
-  const auto [name, domain, body, info] = x_.binder_of(e);
-  // The domain must be a type. Check it before x : domain is made.
-  if (!infer_only) ensure_sort(infer_type_core(domain, false));
-  // Open the body with a fresh `x : A`, find the body's type B, then close B
-  // over x again: that gives `(x : A) → B`.
-  const Idx x = x_.push_local(name, domain);
-  const Idx body_type = infer_type_core(x_.instantiate(body, x), infer_only);
-  return x_.binder(ExprKind::Pi, name, domain, x_.abstract(body_type, x), info);
+  std::vector<Idx> xs;
+  while (x_.kind(e) == ExprKind::Lam) {
+    const auto [name, domain, body, info] = x_.binder_of(e);
+    const Idx d = x_.instantiate_rev(domain, static_cast<uint32_t>(xs.size()), xs.data());
+    if (!infer_only) ensure_sort(infer_type_core(d, false));
+    xs.push_back(x_.push_local(name, d, kNone, info));
+    e = body;
+  }
+  const Idx b = x_.instantiate_rev(e, static_cast<uint32_t>(xs.size()), xs.data());
+  return x_.mk_pi(xs, infer_type_core(b, infer_only));
 }
 
+// (x₁ : A₁) → … → (xₙ : Aₙ) → B  :  Sort (imax u₁ (imax u₂ … (imax uₙ v)))
+// where Aᵢ : Sort uᵢ and B : Sort v.
 Idx TypeChecker::infer_pi(Idx e, bool infer_only) {
-  const auto [name, domain, body, info] = x_.binder_of(e);
-  const Idx u = ensure_sort(infer_type_core(domain, infer_only));
-  const Idx x = x_.push_local(name, domain);
-  const Idx v = ensure_sort(infer_type_core(x_.instantiate(body, x), infer_only));
-  return x_.sort(lv_.imax(u, v));
+  std::vector<Idx> xs, us;
+  while (x_.kind(e) == ExprKind::Pi) {
+    const auto [name, domain, body, info] = x_.binder_of(e);
+    const Idx d = x_.instantiate_rev(domain, static_cast<uint32_t>(xs.size()), xs.data());
+    us.push_back(ensure_sort(infer_type_core(d, infer_only)));
+    xs.push_back(x_.push_local(name, d, kNone, info));
+    e = body;
+  }
+  const Idx b = x_.instantiate_rev(e, static_cast<uint32_t>(xs.size()), xs.data());
+  Idx r = ensure_sort(infer_type_core(b, infer_only));
+  for (size_t i = us.size(); i-- > 0;) r = lv_.imax(us[i], r);
+  return x_.sort(r);
 }
 
 // `let x : T := v; b`. Like a lambda applied at once, `(fun x : T => b) v`,
 // except that inside b, x is known to be v: the body may rely on it, and
 // whnf replaces x by v when it needs to (zeta). So open the body with a let
 // variable that carries its value. The body's type B may mention x; put v
-// back in for it, which gives B[x := v].
+// back in for it, which gives B[x := v]. A run of lets is opened at once,
+// as a run of lambdas is.
 Idx TypeChecker::infer_let(Idx e, bool infer_only) {
-  const Idx name = x_.let_name(e), type = x_.let_type(e), value = x_.let_value(e);
-  if (!infer_only) {
-    ensure_sort(infer_type_core(type, false));  // T is a type
-    if (!is_def_eq(infer_type_core(value, false), type))  // v : T
-      throw KernelError("let: the value's type does not match the declared type");
+  std::vector<Idx> xs, vs;
+  while (x_.kind(e) == ExprKind::Let) {
+    const uint32_t n = static_cast<uint32_t>(xs.size());
+    const Idx type = x_.instantiate_rev(x_.let_type(e), n, xs.data());
+    const Idx value = x_.instantiate_rev(x_.let_value(e), n, xs.data());
+    if (!infer_only) {
+      ensure_sort(infer_type_core(type, false));  // T is a type
+      if (!is_def_eq(infer_type_core(value, false), type))  // v : T
+        throw KernelError("let: the value's type does not match the declared type");
+    }
+    xs.push_back(x_.push_local(x_.let_name(e), type, value));
+    vs.push_back(value);
+    e = x_.let_body(e);
   }
-  const Idx x = x_.push_local(name, type, value);
-  const Idx body_type = infer_type_core(x_.instantiate(x_.let_body(e), x), infer_only);
-  return x_.instantiate(x_.abstract(body_type, x), value);
+  Idx r = infer_type_core(x_.instantiate_rev(e, static_cast<uint32_t>(xs.size()), xs.data()), infer_only);
+  // B[xₙ := vₙ] … [x₁ := v₁], innermost first: vᵢ may mention the x's
+  // before it, which the later steps then replace. Only an x that B
+  // mentions costs a walk.
+  for (size_t i = xs.size(); i-- > 0;)
+    if (const Idx a = x_.abstract(r, xs[i]); a != r) r = x_.instantiate(a, vs[i]);
+  return r;
 }
 
 // `p.i`, where p : S a₁ … aₙ and S is a structure with constructor

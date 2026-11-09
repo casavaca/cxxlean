@@ -32,6 +32,7 @@ struct Local {
   Idx name = kNone;   // for messages only
   Idx type = kNone;
   Idx value = kNone;  // set for `let` variables, kNone otherwise
+  BinderInfo info = BinderInfo::Default;  // the binder's, for mk_pi / mk_lambda
 };
 
 // A map from 64-bit keys to Idx, for the checker's caches and for the
@@ -189,7 +190,7 @@ class Exprs {
 
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.
-  Idx push_local(Idx name, Idx type, Idx value = kNone);
+  Idx push_local(Idx name, Idx type, Idx value = kNone, BinderInfo info = BinderInfo::Default);
   const Local& local(Idx fvar_node) const { return locals_[fvar_id(fvar_node)]; }
 
   // --- variables -----------------------------------------------------------
@@ -203,23 +204,29 @@ class Exprs {
   // bvar lowered by one, because one binder above them is gone.
   // `value` must be closed, which it is in the checker: it is an FVar or a
   // term built from FVars.
-  Idx instantiate(Idx body, Idx value) { return instantiate(body, 1, &value); }
-  // Several at once, the official instantiate(e, n, s): `bvar i` for i < n
-  // becomes s[n - 1 - i], and every other loose bvar is lowered by n. So
-  // for `(fun x y => b) a c`, instantiate(b, 2, [a, c]) puts c in for y
+  Idx instantiate(Idx body, Idx value) { return instantiate_rev(body, 1, &value); }
+  // Several at once, the official instantiate_rev(e, n, s): `bvar i` for
+  // i < n becomes s[n - 1 - i], and every other loose bvar is lowered by n.
+  // s is in the order of the binders, outermost first: for
+  // `(fun x y => b) a c`, instantiate_rev(b, 2, [a, c]) puts c in for y
   // (bvar 0) and a for x (bvar 1), in one walk over b instead of two.
-  Idx instantiate(Idx body, uint32_t n, const Idx* s);
+  Idx instantiate_rev(Idx body, uint32_t n, const Idx* s);
 
   // The inverse: `e` with the FVar `fvar_node` replaced by `bvar 0`, ready to
   // become the body of a new binder. `e` must be closed.
-  Idx abstract(Idx e, Idx fvar_node);
+  Idx abstract(Idx e, Idx fvar_node) { return abstract(e, 1, &fvar_node); }
+  // Several at once, the official abstract(e, n, s): the FVar s[i] becomes
+  // `bvar (n - 1 - i)`, ready to go under n binders for s[0] … s[n-1],
+  // outermost first. instantiate_rev undoes it.
+  Idx abstract(Idx e, uint32_t n, const Idx* fvars);
 
   // --- building terms from FVars -------------------------------------------
   // `f a₁ … aₙ`.
   Idx mk_app(Idx f, const std::vector<Idx>& args);
   // (x₁ : A₁) → … → body, and fun x₁ … => body, for FVars x₁ … whose types
-  // are A₁ …: the inner binder is built first, then the outer variable
-  // abstracted (the official mk_pi / mk_lambda).
+  // are A₁ …, as the official mk_pi / mk_lambda: abstract the body over
+  // all of them at once, then wrap the binders around it from the inside
+  // out, each Aᵢ abstracted over the variables before it.
   Idx mk_pi(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Pi, vars, body); }
   Idx mk_lambda(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Lam, vars, body); }
   // A → B, B not depending on the argument.
@@ -299,7 +306,8 @@ class Exprs {
   Idx instantiate_lparams_go(Idx e);
   const Idx* inst_s_ = nullptr;
   uint32_t inst_n_ = 0;
-  Idx abs_id_ = 0;
+  uint32_t abs_n_ = 0;
+  IdxMap abs_pos_;  // abstract: local id -> its position in the list
   const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
   Levels* lp_lv_ = nullptr;
   IdxMap inst_done_, abs_done_, lp_done_;

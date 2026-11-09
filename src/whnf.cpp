@@ -62,7 +62,7 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
         Idx b = f;
         uint32_t m = 0;
         while (m < args.size() && x_.kind(b) == ExprKind::Lam) b = x_.binding_body(b), ++m;
-        b = x_.instantiate(b, m, args.data());
+        b = x_.instantiate_rev(b, m, args.data());
         for (size_t i = m; i < args.size(); ++i) b = x_.app(b, args[i]);
         r = whnf_core(b, cheap_proj);
       } else if (f == f0) {

@@ -80,8 +80,8 @@ Idx Exprs::let(Idx name, Idx type, Idx value, Idx body) {
   return push({.kind = ExprKind::Let, .a = name, .b = type, .c = value, .d = body});
 }
 
-Idx Exprs::push_local(Idx name, Idx type, Idx value) {
-  locals_.push_back(Local{name, type, value});
+Idx Exprs::push_local(Idx name, Idx type, Idx value, BinderInfo info) {
+  locals_.push_back(Local{name, type, value, info});
   return fvar(static_cast<Idx>(locals_.size() - 1));
 }
 
@@ -101,7 +101,7 @@ std::vector<Idx> Exprs::get_app_args(Idx e) const {
   return args;
 }
 
-Idx Exprs::instantiate(Idx body, uint32_t n, const Idx* s) {
+Idx Exprs::instantiate_rev(Idx body, uint32_t n, const Idx* s) {
   if (n == 0) return body;
   inst_s_ = s;
   inst_n_ = n;
@@ -151,8 +151,11 @@ Idx Exprs::instantiate_go(Idx e, uint32_t depth) {
   return r;
 }
 
-Idx Exprs::abstract(Idx e, Idx fvar_node) {
-  abs_id_ = ex_.exprs[fvar_node].a;
+Idx Exprs::abstract(Idx e, uint32_t n, const Idx* fvars) {
+  if (n == 0) return e;
+  abs_n_ = n;
+  abs_pos_.reset();
+  for (uint32_t i = 0; i < n; ++i) abs_pos_.insert(fvar_id(fvars[i]), i);
   abs_done_.reset();
   return abstract_go(e, 0);
 }
@@ -164,8 +167,12 @@ Idx Exprs::abstract_go(Idx e, uint32_t depth) {
   ExprNode n = ex_.exprs[e];
   Idx r;
   switch (n.kind) {
-    // Under `depth` binders, the new binder is `bvar depth`.
-    case ExprKind::FVar: r = n.a == abs_id_ ? bvar(depth) : e; break;
+    // Under `depth` binders, the binder of fvars[i] is `bvar (depth + n - 1 - i)`.
+    case ExprKind::FVar: {
+      const Idx* i = abs_pos_.find(n.a);
+      r = i ? bvar(depth + abs_n_ - 1 - *i) : e;
+      break;
+    }
     case ExprKind::App: {
       const Idx f = abstract_go(n.a, depth);
       r = app(f, abstract_go(n.b, depth));
@@ -401,11 +408,13 @@ Idx Exprs::mk_app(Idx f, const std::vector<Idx>& args) {
 }
 
 Idx Exprs::mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
-  for (size_t i = vars.size(); i-- > 0;) {
+  const uint32_t n = static_cast<uint32_t>(vars.size());
+  Idx r = abstract(body, n, vars.data());
+  for (uint32_t i = n; i-- > 0;) {
     const Local l = local(vars[i]);  // a copy: binder() may grow the tables
-    body = binder(kind, l.name, l.type, abstract(body, vars[i]), BinderInfo::Default);
+    r = binder(kind, l.name, abstract(l.type, i, vars.data()), r, l.info);
   }
-  return body;
+  return r;
 }
 
 uint32_t Exprs::struct_hash(Idx e) {

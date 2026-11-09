@@ -65,8 +65,12 @@ int main() {
     const Idx c = x.push_local(anon, prop);
     const Idx s[2] = {a, c};
     const Idx b = x.app(x.app(x.bvar(1), x.bvar(0)), x.bvar(2));
-    check(same(x, x.instantiate(b, 2, s), x.app(x.app(a, c), x.bvar(0))), "instantiate with two values");
-    check(same(x, x.instantiate(x.instantiate(b, c), a), x.instantiate(b, 2, s)), "two at once is one after the other");
+    check(same(x, x.instantiate_rev(b, 2, s), x.app(x.app(a, c), x.bvar(0))), "instantiate with two values");
+    check(same(x, x.instantiate(x.instantiate(b, c), a), x.instantiate_rev(b, 2, s)), "two at once is one after the other");
+    // abstract over [a, c]: a, the outer one, becomes bvar 1.
+    const Idx ac = x.app(a, c);
+    check(same(x, x.abstract(ac, 2, s), x.app(x.bvar(1), x.bvar(0))), "abstract with two variables");
+    check(same(x, x.instantiate_rev(x.abstract(ac, 2, s), 2, s), ac), "instantiate_rev undoes abstract");
   }
 
   // A loose bvar range too big for a node's 15 bits goes to a side table.
