@@ -36,9 +36,11 @@ void TypeChecker::check_decl(uint32_t i) {
     if (std::find(d.lparams.begin() + j + 1, d.lparams.end(), d.lparams[j]) != d.lparams.end())
       throw KernelError("duplicate universe parameter " + ex_.name_to_string(d.lparams[j]));
 
+  // The whole block is checked at its first type; its other declarations
+  // were checked with it.
   if (d.kind == DeclKind::Induct || d.kind == DeclKind::Ctor || d.kind == DeclKind::Rec) {
     if (i == ex_.blocks.at(d.block).types[0]) check_inductive(d.block);
-    throw NotImplemented("inductive types: constructors and recursors");
+    return;
   }
 
   ensure_sort(check(d.type));

@@ -4,20 +4,20 @@ A Lean 4 kernel checker written in C++, for [lean4export](https://github.com/lea
 ndjson files (format 3.1.x), aimed at the [Lean Kernel Arena](https://arena.lean-lang.org/).
 The goal is to check large libraries such as Mathlib in little memory.
 
-Status: the checker checks axioms, definitions, theorems and opaques; it
-declines inductive types, Quot, literals and recursor reduction for now.
-On the arena test package: 86 correct, 0 wrong, 121 declined.
+Status: the checker checks axioms, definitions, theorems, opaques and
+inductive types with their constructors and recursors; it declines nested
+inductive types, Quot, literals and recursor reduction (iota) for now.
+On the arena test package: 149 correct, 0 wrong, 58 declined.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Read the ndjson export into flat tables; ids defined before use, no duplicate names | done |
 | M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done: infer with checks, whnf (beta, delta, zeta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
-| M2 | Inductive types (generate the recursor and compare), Quot | in progress: the types of a block (parameters, indices, universe), constructors (parameters, field universes, positivity, return type) |
+| M2 | Inductive types (generate the recursor and compare), Quot | in progress: the types of a block (parameters, indices, universe), constructors (parameters, field universes, positivity, return type), recursors generated and compared with the export (large elimination, K, types, rules); next iota, then Quot |
 | M3 | Nat / String literals, nested inductives | |
 | M4 | Speed and memory | |
 
-Next: M2. Literals come with M3. The other whnf rules
-(zeta, projections, iota) come with let, structures and inductives.
+Next: iota reduction (M2). Literals come with M3.
 
 ## Build and run
 
@@ -36,6 +36,7 @@ must report no kernel error and no crash.
 
 ```sh
 ctest --test-dir build                  # unit tests
+tests/lean/export.sh                    # regenerate the recursor test input from Recursors.lean
 ```
 
 Arena test files:

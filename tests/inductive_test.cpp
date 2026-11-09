@@ -2,9 +2,10 @@
 // `inductive` block after everything before it, then checks it with
 // check_decl, as the main loop does. Each comment gives the Lean source.
 //
-// The types and constructors of a block are checked so far. A block that
-// passes still ends in NotImplemented, for its recursor; that is what
-// "accepted" means below.
+// These blocks are built by hand and have no recursors, so their checks stop
+// at "no recursor for I": "accepted" below means that the types and the
+// constructors passed. Recursors are tested on Lean's own output, in
+// recursor_test.cpp.
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -79,7 +80,8 @@ int main() {
   std::vector<Idx> last;  // the Consts of the last block's types
   std::string why;        // what the last accepted block declined on
   // Adds the block and checks it, as check_decl does when it reaches the
-  // block's first type. "accepted": the types passed (see the top).
+  // block's first type. "accepted": the types and constructors passed (see
+  // the top).
   auto accepted = [&](std::vector<Ty> tys) {
     const uint32_t block = static_cast<uint32_t>(ex.blocks.size());
     InductBlock b;
@@ -123,8 +125,8 @@ int main() {
     } catch (const NotImplemented& e) {
       why = e.what();
       return true;
-    } catch (const KernelError&) {
-      return false;
+    } catch (const KernelError& e) {
+      return std::string(e.what()).rfind("no recursor for ", 0) == 0;
     }
     return true;
   };
