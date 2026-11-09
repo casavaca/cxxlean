@@ -96,6 +96,23 @@ inline void Interner::grow() {
     if (s.gen == g) place(s.hash, s.idx);
 }
 
+// The finalizer of SplitMix64: every bit of x affects every bit of the
+// result, the low ones included, which the tables index by.
+inline uint64_t fmix64(uint64_t x) {
+  x ^= x >> 30;
+  x *= 0xBF58476D1CE4E5B9ull;
+  x ^= x >> 27;
+  x *= 0x94D049BB133111EBull;
+  return x ^ (x >> 31);
+}
+
+// A hash of three 64-bit words at once, for the hot path of hash-consing
+// (Exprs::node_hash): the three products do not wait for each other, and
+// only one finalizer follows. mix below does one word at a time.
+inline uint64_t hash3(uint64_t x, uint64_t y, uint64_t z) {
+  return fmix64(x * 0x9E3779B97F4A7C15ull + y * 0xC2B2AE3D27D4EB4Full + z * 0x165667B19E3779F9ull);
+}
+
 // Mixing a few 64-bit words into one hash (the finalizer of SplitMix64).
 inline uint64_t mix(uint64_t h, uint64_t v) {
   h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);

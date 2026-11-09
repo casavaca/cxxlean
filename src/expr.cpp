@@ -11,14 +11,16 @@ namespace cxxlean {
 // this declaration is that node. A Const's universe arguments and a NatLit's
 // digits live in side tables, so those two compare by what the tables hold.
 uint64_t Exprs::node_hash(const ExprNode& n) const {
-  uint64_t h = mix(static_cast<uint64_t>(n.kind), static_cast<uint64_t>(n.bi));
+  const uint64_t tag = static_cast<uint64_t>(n.kind) | static_cast<uint64_t>(n.bi) << 8;
   switch (n.kind) {
-    case ExprKind::Const:
-      h = mix(h, n.a);
+    case ExprKind::Const: {
+      uint64_t h = mix(tag, n.a);
       for (Idx i = 0; i < n.c; ++i) h = mix(h, ex_.level_lists[n.b + i]);
       return h;
-    case ExprKind::NatLit: return mix(h, std::hash<std::string>{}(ex_.nat_lits[n.a]));
-    default: return mix(mix(mix(mix(h, n.a), n.b), n.c), n.d);
+    }
+    case ExprKind::NatLit: return mix(tag, std::hash<std::string>{}(ex_.nat_lits[n.a]));
+    default:  // most nodes, App above all: the four fields in one go
+      return hash3((uint64_t{n.a} << 32) | n.b, (uint64_t{n.c} << 32) | n.d, tag);
   }
 }
 
