@@ -16,6 +16,7 @@
 // nameless" representation, the one the official Lean kernel uses.
 #pragma once
 
+#include <algorithm>
 #include <stdexcept>
 #include <unordered_set>
 #include <vector>
@@ -239,6 +240,13 @@ class Exprs {
   void truncate(const Mark& m);
   // Making a node past this many in the table throws TooManyTerms.
   void set_limit(size_t n) { limit_ = n; }
+  // The largest the table has been since the last call (for infer_smoke:
+  // what a declaration made, which truncate and compact hide afterwards).
+  size_t take_high_water() {
+    const size_t h = std::max(high_water_, ex_.exprs.size());
+    high_water_ = ex_.exprs.size();
+    return h;
+  }
 
   // Where compact put the nodes made after its mark: an older node stays
   // where it is, a kept one has moved down, a dropped one is gone (kNone).
@@ -286,6 +294,7 @@ class Exprs {
   Levels* lp_lv_ = nullptr;
   ScratchMap inst_done_, abs_done_, lp_done_;
   size_t limit_ = SIZE_MAX;
+  size_t high_water_ = 0;
 
   Idx push(const ExprNode& n);
   void drop_wide_ranges(size_t from);

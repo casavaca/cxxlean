@@ -267,6 +267,7 @@ void Exprs::drop_wide_ranges(size_t from) {
 }
 
 void Exprs::truncate(const Mark& m) {
+  high_water_ = std::max(high_water_, ex_.exprs.size());
   ex_.exprs.resize(m.exprs);
   interned_.reset();
   ex_.level_lists.resize(m.level_lists);
@@ -360,6 +361,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
 
   // 3. Take every node past the mark out of the hash-consing index, and drop
   // them all.
+  high_water_ = std::max(high_water_, end);
   for (size_t e = base; e < end; ++e) interned_.erase(node_hash(ex_.exprs[e]), static_cast<Idx>(e));
   ex_.exprs.resize(base);
   ex_.level_lists.resize(m.level_lists);
