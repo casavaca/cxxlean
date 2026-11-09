@@ -13,16 +13,18 @@
 //   zeta   let x := v; b    ⇒  b[x := v], and a let variable x ⇒ v
 //   proj   (S.mk a b).1     ⇒  a     (`.1` is field 0 of the structure S)
 //   iota   a recursor applied to a constructor ⇒ its rule for that
-//          constructor (reduce_recursor)
+//          constructor (reduce_recursor); likewise Quot.lift and Quot.ind
+//          applied to Quot.mk
 //
 // As in the official kernel, the work is split in two. `whnf_core` applies
 // every rule except delta; `whnf` alternates it with one delta step until
 // neither changes anything. Keeping delta apart matters later: definitional
 // equality wants to unfold definitions one at a time, lazily.
 //
-// The rules that are not written yet throw NotImplemented when they would
-// apply, so a result of `whnf` is never a term that some missing rule could
-// still reduce. That keeps a "not a Sort" or "not a Pi" answer trustworthy.
+// The rules that are not written yet (literals) throw NotImplemented when
+// they would apply, so a result of `whnf` is never a term that some missing
+// rule could still reduce. That keeps a "not a Sort" or "not a Pi" answer
+// trustworthy.
 #include "typecheck.hpp"
 
 namespace cxxlean {
@@ -121,6 +123,13 @@ Idx TypeChecker::unfold_definition(Idx e) {
   return x_.instantiate_lparams(d->value, d->lparams, x_.const_levels(e), lv_);
 }
 
+// A recursor that computes: Quot.lift and Quot.ind on Quot.mk (quot.cpp),
+// or iota. kNone when `e` is neither.
+Idx TypeChecker::reduce_recursor(Idx e) {
+  const Idx r = quot_reduce_rec(e);
+  return r != kNone ? r : inductive_reduce_rec(e);
+}
+
 // iota, the official inductive_reduce_rec (inductive.h). For
 //
 //   Nat.rec M z s (succ k) x
@@ -137,7 +146,7 @@ Idx TypeChecker::unfold_definition(Idx e) {
 // fixes them. Before giving up on a major premise that is not a
 // constructor, two rules may still turn it into one: K, and structure eta.
 // kNone when `e` is not a recursor that computes.
-Idx TypeChecker::reduce_recursor(Idx e) {
+Idx TypeChecker::inductive_reduce_rec(Idx e) {
   const Idx fn = x_.get_app_fn(e);
   if (x_.kind(fn) != ExprKind::Const) return kNone;
   const Decl* rec = find_decl(x_.const_name(fn));
@@ -218,19 +227,6 @@ Idx TypeChecker::to_cnstr_when_structure(Idx induct, Idx e) {
   return c;
 }
 
-// `e` is stuck: no rule we have applies. `Quot.lift` and `Quot.ind` have
-// their own reduction rule, not written yet, so they may be stuck only
-// because of us. Rather than answer as if `e` were final, decline.
-void TypeChecker::decline_if_stuck(Idx e) const {
-  const Idx f = x_.get_app_fn(e);
-  if (f == e || x_.kind(f) != ExprKind::Const) return;
-  const Decl* found = find_decl(x_.const_name(f));
-  if (!found) return;
-  const Decl& d = *found;
-  if (d.kind == DeclKind::Quot && (d.quot == QuotKind::Lift || d.quot == QuotKind::Ind))
-    throw NotImplemented("whnf: Quot.lift and Quot.ind");
-}
-
 Idx TypeChecker::whnf(Idx e) {
   switch (x_.kind(e)) {
     case ExprKind::Sort:
@@ -251,7 +247,6 @@ Idx TypeChecker::whnf(Idx e) {
     t = next;
   }
 
-  decline_if_stuck(t);
   return whnf_cache_[e] = t;
 }
 

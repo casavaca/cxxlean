@@ -22,6 +22,7 @@ add_library(cxxlean_core STATIC
   src/defeq.cpp
   src/decl.cpp
   src/inductive.cpp
+  src/quot.cpp
 )
 
 add_executable(cxxlean src/main.cpp)
@@ -40,9 +41,12 @@ add_executable(inductive_test tests/inductive_test.cpp)
 target_link_libraries(inductive_test cxxlean_core)
 add_executable(recursor_test tests/recursor_test.cpp)
 target_link_libraries(recursor_test cxxlean_core)
+add_executable(quot_test tests/quot_test.cpp)
+target_link_libraries(quot_test cxxlean_core)
 enable_testing()
 add_test(NAME expr_test COMMAND expr_test)
 add_test(NAME typecheck_test COMMAND typecheck_test)
 add_test(NAME level_test COMMAND level_test)
 add_test(NAME inductive_test COMMAND inductive_test)
 add_test(NAME recursor_test COMMAND recursor_test ${CMAKE_SOURCE_DIR}/tests/lean/recursors.ndjson)
+add_test(NAME quot_test COMMAND quot_test ${CMAKE_SOURCE_DIR}/tests/lean/quot.ndjson)

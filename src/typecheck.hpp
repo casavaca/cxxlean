@@ -96,6 +96,10 @@ class TypeChecker {
   // AddInductive, the official add_inductive_fn, does the work.
   void check_inductive(uint32_t block);
   friend class AddInductive;
+  // quot.cpp: the four built-in constants of quotient types.
+  void check_quot(uint32_t i);
+  void check_eq_type(uint32_t i);
+  const Decl* find_visible(const std::string& name, uint32_t n) const;
 
   // The level `u` of a type that must be a Sort, and the Pi node of a type
   // that must be a function type. Both are the official kernel's names. `t`
@@ -111,11 +115,12 @@ class TypeChecker {
   Idx reduce_proj(Idx e, bool cheap_proj);
   Idx reduce_proj_core(Idx c, Idx sname, uint32_t idx);
   Idx reduce_recursor(Idx e);
+  Idx inductive_reduce_rec(Idx e);
+  Idx quot_reduce_rec(Idx e);
   Idx to_cnstr_when_K(const Decl& rec, Idx induct, Idx e);
   Idx to_cnstr_when_structure(Idx induct, Idx e);
   const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
-  void decline_if_stuck(Idx e) const;
 
   // defeq.cpp. LBool is a yes / no / "this test cannot tell".
   enum class LBool : uint8_t { False, True, Undef };

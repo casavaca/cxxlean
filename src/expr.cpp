@@ -222,4 +222,49 @@ Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vec
   return go(e);
 }
 
+Idx Exprs::mk_app(Idx f, const std::vector<Idx>& args) {
+  for (Idx a : args) f = app(f, a);
+  return f;
+}
+
+Idx Exprs::mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
+  for (size_t i = vars.size(); i-- > 0;) {
+    const Local l = local(vars[i]);  // a copy: binder() may grow the tables
+    body = binder(kind, l.name, l.type, abstract(body, vars[i]), BinderInfo::Default);
+  }
+  return body;
+}
+
+bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
+  if (a == b) return true;
+  const uint64_t key = (uint64_t{a} << 32) | b;
+  if (equal_.count(key)) return true;
+  const ExprNode m = ex_.exprs[a], n = ex_.exprs[b];
+  if (m.kind != n.kind) return false;
+  bool r = false;
+  switch (m.kind) {
+    case ExprKind::BVar:
+    case ExprKind::FVar: r = m.a == n.a; break;  // the index, the local
+    case ExprKind::Sort: r = lv.same(m.a, n.a); break;
+    case ExprKind::Const: {
+      const std::vector<Idx> ls = const_levels(a), ms = const_levels(b);
+      r = m.a == n.a && ls.size() == ms.size();
+      for (size_t i = 0; r && i < ls.size(); ++i) r = lv.same(ls[i], ms[i]);
+      break;
+    }
+    case ExprKind::App: r = is_equal(m.a, n.a, lv) && is_equal(m.b, n.b, lv); break;
+    case ExprKind::Lam:
+    case ExprKind::Pi: r = is_equal(m.b, n.b, lv) && is_equal(m.c, n.c, lv); break;  // domain, body
+    case ExprKind::Let:
+      r = is_equal(m.b, n.b, lv) && is_equal(m.c, n.c, lv) && is_equal(m.d, n.d, lv);
+      break;
+    case ExprKind::Proj: r = m.a == n.a && m.b == n.b && is_equal(m.c, n.c, lv); break;
+    case ExprKind::NatLit:
+    case ExprKind::StrLit: r = lit_value(a) == lit_value(b); break;
+    case ExprKind::MData: r = is_equal(m.a, n.a, lv); break;
+  }
+  if (r) equal_.insert(key);
+  return r;
+}
+
 }  // namespace cxxlean

@@ -11,8 +11,9 @@
 //     is definitionally equal to the declared type.
 //
 // An inductive type, its constructors and its recursor are checked together,
-// as one block, when the block's first type comes up (inductive.cpp). Quot
-// comes with M2; it declines for now.
+// as one block, when the block's first type comes up (inductive.cpp). The
+// four constants of quotient types are compared with the kernel's own
+// (quot.cpp).
 #include "typecheck.hpp"
 
 #include <algorithm>
@@ -21,7 +22,6 @@ namespace cxxlean {
 
 void TypeChecker::check_decl(uint32_t i) {
   const Decl& d = ex_.decls[i];
-  if (d.kind == DeclKind::Quot) throw NotImplemented("Quot");
   // An unsafe or partial definition may refer to itself, which needs the
   // official two-phase add; leave them for later. A safe declaration that
   // uses one is still rejected, by infer_const.
@@ -36,6 +36,10 @@ void TypeChecker::check_decl(uint32_t i) {
     if (std::find(d.lparams.begin() + j + 1, d.lparams.end(), d.lparams[j]) != d.lparams.end())
       throw KernelError("duplicate universe parameter " + ex_.name_to_string(d.lparams[j]));
 
+  if (d.kind == DeclKind::Quot) {
+    check_quot(i);
+    return;
+  }
   // The whole block is checked at its first type; its other declarations
   // were checked with it.
   if (d.kind == DeclKind::Induct || d.kind == DeclKind::Ctor || d.kind == DeclKind::Rec) {

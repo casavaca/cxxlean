@@ -21,7 +21,7 @@
 //   * structure eta            ⟨p.1, p.2⟩ ≡ p: a structure is determined by
 //                              its fields.
 //
-// When a missing rule (literals, Quot) could still make the
+// When a missing rule (literals) could still make the
 // two sides equal, is_def_eq declines instead of answering "different". So a
 // "false" means false.
 //
@@ -324,8 +324,6 @@ bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
   // About to answer "different". Decline when a missing rule could still
   // make the two equal.
   if (is_lit(tk) || is_lit(sk)) throw NotImplemented("def eq: literals");
-  decline_if_stuck(t_n);
-  decline_if_stuck(s_n);
   if (!irrel_unknown.empty()) throw NotImplemented(irrel_unknown);
   return false;
 }

@@ -16,6 +16,7 @@
 // nameless" representation, the one the official Lean kernel uses.
 #pragma once
 
+#include <unordered_set>
 #include <vector>
 
 #include "export.hpp"
@@ -126,6 +127,22 @@ class Exprs {
   // become the body of a new binder. `e` must be closed.
   Idx abstract(Idx e, Idx fvar_node);
 
+  // --- building terms from FVars -------------------------------------------
+  // `f a₁ … aₙ`.
+  Idx mk_app(Idx f, const std::vector<Idx>& args);
+  // (x₁ : A₁) → … → body, and fun x₁ … => body, for FVars x₁ … whose types
+  // are A₁ …: the inner binder is built first, then the outer variable
+  // abstracted (the official mk_pi / mk_lambda).
+  Idx mk_pi(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Pi, vars, body); }
+  Idx mk_lambda(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Lam, vars, body); }
+  // A → B, B not depending on the argument.
+  Idx arrow(Idx a, Idx b) { return binder(ExprKind::Pi, 0, a, b, BinderInfo::Default); }
+
+  // The same term, node by node, up to the names and brackets of binders
+  // (the official expr_eq_fn). Used to compare what the export declares with
+  // what the kernel builds itself: recursors, Quot.
+  bool is_equal(Idx a, Idx b, const Levels& lv);
+
   // --- universe parameters -------------------------------------------------
   // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every
   // Sort and every Const inside it. This is what using `List.{0}` does to the
@@ -134,6 +151,7 @@ class Exprs {
 
  private:
   Idx push(const ExprNode& n);
+  Idx mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body);
   // A per-node cache that grows with the expression table.
   template <class T>
   static T& slot(std::vector<T>& v, Idx e, T dflt) {
@@ -145,6 +163,7 @@ class Exprs {
   std::vector<Local> locals_;
   std::vector<uint32_t> loose_range_;  // UINT32_MAX = not computed yet
   std::vector<uint8_t> has_fvar_;      // 2 = not computed yet
+  std::unordered_set<uint64_t> equal_;  // is_equal: pairs found equal
 };
 
 }  // namespace cxxlean

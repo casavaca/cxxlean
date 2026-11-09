@@ -614,9 +614,9 @@ class AddInductive {
         type = tc_.whnf(x_.instantiate(body, var));
       }
       // t : I params indices
-      info.major = x_.push_local(kAnon, apps(apps(ind_consts_[t], params_), info.indices));
+      info.major = x_.push_local(kAnon, x_.mk_app(x_.mk_app(ind_consts_[t], params_), info.indices));
       // motive : (indices) → (t : I params indices) → Sort u
-      info.motive = x_.push_local(kAnon, mk_pi(cat(info.indices, {info.major}), x_.sort(elim_level_)));
+      info.motive = x_.push_local(kAnon, x_.mk_pi(cat(info.indices, {info.major}), x_.sort(elim_level_)));
       infos_.push_back(info);
     }
     // Step 3: a minor premise per constructor, in the order of the block.
@@ -640,14 +640,14 @@ class AddInductive {
         // An IH per recursive field: (b₁ : B₁) → … → motive_T idx (f b₁ …)
         std::vector<Idx> ihs;
         for (const RecField& r : c.rec_fields) {
-          const Idx ih = x_.app(apps(infos_[r.type].motive, r.indices), apps(r.field, r.xs));
-          ihs.push_back(x_.push_local(kAnon, mk_pi(r.xs, ih)));
+          const Idx ih = x_.app(x_.mk_app(infos_[r.type].motive, r.indices), x_.mk_app(r.field, r.xs));
+          ihs.push_back(x_.push_local(kAnon, x_.mk_pi(r.xs, ih)));
         }
         // The motive at the constructor: motive idx (C params fields), with
         // idx read off the constructor's return type `I params idx`.
-        const Idx ctor = apps(apps(x_.constant(cname, ind_levels()), params_), c.fields);
-        const Idx result = x_.app(apps(infos_[t].motive, indices_of(type)), ctor);
-        c.minor = x_.push_local(kAnon, mk_pi(cat(c.fields, ihs), result));
+        const Idx ctor = x_.mk_app(x_.mk_app(x_.constant(cname, ind_levels()), params_), c.fields);
+        const Idx result = x_.app(x_.mk_app(infos_[t].motive, indices_of(type)), ctor);
+        c.minor = x_.push_local(kAnon, x_.mk_pi(cat(c.fields, ihs), result));
         infos_[t].ctors.push_back(c);
       }
     }
@@ -693,9 +693,9 @@ class AddInductive {
                                  "differ from the generated recursor's");
 
       // Steps 4 to 6: the indices, the major premise, the motive at them.
-      const Idx result = x_.app(apps(info.motive, info.indices), info.major);
-      const Idx type = mk_pi(cat(cat(pre, info.indices), {info.major}), result);
-      if (!is_equal(rec.type, type)) throw KernelError(name + ": its type differs from the generated recursor's");
+      const Idx result = x_.app(x_.mk_app(info.motive, info.indices), info.major);
+      const Idx type = x_.mk_pi(cat(cat(pre, info.indices), {info.major}), result);
+      if (!x_.is_equal(rec.type, type, lv_)) throw KernelError(name + ": its type differs from the generated recursor's");
 
       // The rules: fun params motives minors fields => minor fields IHs,
       // each IH a recursive call, fun b₁ … => T.rec params motives minors
@@ -706,12 +706,12 @@ class AddInductive {
         const CtorInfo& c = info.ctors[k];
         std::vector<Idx> ihs;
         for (const RecField& r : c.rec_fields) {
-          const Idx call = apps(apps(x_.constant(recs_[r.type]->name, rec_levels_), pre), r.indices);
-          ihs.push_back(mk_lambda(r.xs, x_.app(call, apps(r.field, r.xs))));
+          const Idx call = x_.mk_app(x_.mk_app(x_.constant(recs_[r.type]->name, rec_levels_), pre), r.indices);
+          ihs.push_back(x_.mk_lambda(r.xs, x_.app(call, x_.mk_app(r.field, r.xs))));
         }
-        const Idx rhs = mk_lambda(cat(pre, c.fields), apps(apps(c.minor, c.fields), ihs));
+        const Idx rhs = x_.mk_lambda(cat(pre, c.fields), x_.mk_app(x_.mk_app(c.minor, c.fields), ihs));
         const RecRule& rule = rec.rules[k];
-        if (rule.ctor != c.name || rule.nfields != c.fields.size() || !is_equal(rule.rhs, rhs))
+        if (rule.ctor != c.name || rule.nfields != c.fields.size() || !x_.is_equal(rule.rhs, rhs, lv_))
           throw KernelError(name + ": its rule for " + ex_.name_to_string(c.name) +
                             " differs from the generated one");
       }
@@ -750,67 +750,10 @@ class AddInductive {
     }
   }
 
-  Idx apps(Idx f, const std::vector<Idx>& args) {
-    for (Idx a : args) f = x_.app(f, a);
-    return f;
-  }
   static std::vector<Idx> cat(std::vector<Idx> a, const std::vector<Idx>& b) {
     a.insert(a.end(), b.begin(), b.end());
     return a;
   }
-  // (x₁ : A₁) → … → body, and fun x₁ … => body, for FVars x₁ …: the inner
-  // binder is built first, then the outer variable abstracted.
-  Idx mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
-    for (size_t i = vars.size(); i-- > 0;) {
-      const Local l = x_.local(vars[i]);
-      body = x_.binder(kind, l.name, l.type, x_.abstract(body, vars[i]), BinderInfo::Default);
-    }
-    return body;
-  }
-  Idx mk_pi(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Pi, vars, body); }
-  Idx mk_lambda(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Lam, vars, body); }
-
-  // The same term, node by node, up to the names and brackets of binders
-  // (the official expr_eq_fn). A generated recursor must be the export's
-  // exactly; def eq would be both slower and too lenient.
-  bool is_equal(Idx a, Idx b) {
-    if (a == b) return true;
-    const uint64_t key = (uint64_t{a} << 32) | b;
-    if (equal_.count(key)) return true;
-    const ExprNode &m = x_[a], &n = x_[b];
-    if (m.kind != n.kind) return false;
-    bool r = false;
-    switch (m.kind) {
-      case ExprKind::BVar: r = x_.bvar_idx(a) == x_.bvar_idx(b); break;
-      case ExprKind::FVar: r = x_.fvar_id(a) == x_.fvar_id(b); break;
-      case ExprKind::Sort: r = lv_.same(x_.sort_level(a), x_.sort_level(b)); break;
-      case ExprKind::Const: {
-        const std::vector<Idx> ls = x_.const_levels(a), ms = x_.const_levels(b);
-        r = x_.const_name(a) == x_.const_name(b) && ls.size() == ms.size();
-        for (size_t i = 0; r && i < ls.size(); ++i) r = lv_.same(ls[i], ms[i]);
-        break;
-      }
-      case ExprKind::App: r = is_equal(x_.app_fn(a), x_.app_fn(b)) && is_equal(x_.app_arg(a), x_.app_arg(b)); break;
-      case ExprKind::Lam:
-      case ExprKind::Pi:
-        r = is_equal(x_.binding_domain(a), x_.binding_domain(b)) && is_equal(x_.binding_body(a), x_.binding_body(b));
-        break;
-      case ExprKind::Let:
-        r = is_equal(x_.let_type(a), x_.let_type(b)) && is_equal(x_.let_value(a), x_.let_value(b)) &&
-            is_equal(x_.let_body(a), x_.let_body(b));
-        break;
-      case ExprKind::Proj:
-        r = x_.proj_sname(a) == x_.proj_sname(b) && x_.proj_idx(a) == x_.proj_idx(b) &&
-            is_equal(x_.proj_expr(a), x_.proj_expr(b));
-        break;
-      case ExprKind::NatLit:
-      case ExprKind::StrLit: r = x_.lit_value(a) == x_.lit_value(b); break;
-      case ExprKind::MData: r = is_equal(x_.mdata_expr(a), x_.mdata_expr(b)); break;
-    }
-    if (r) equal_.insert(key);
-    return r;
-  }
-
   static constexpr Idx kAnon = 0;  // the anonymous name, for the FVars we make
 
   TypeChecker& tc_;
@@ -834,7 +777,6 @@ class AddInductive {
   std::vector<Idx> rec_levels_;     // `I.rec.{…}`: elim level (if any), then the type's
   bool K_target_ = false;
   std::vector<RecInfo> infos_;      // one per type
-  std::unordered_set<uint64_t> equal_;  // is_equal, pairs found equal
 };
 
 void TypeChecker::check_inductive(uint32_t block) { AddInductive(*this, block)(); }
