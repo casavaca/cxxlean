@@ -23,6 +23,16 @@ inductive Rose (α : Type) where
 inductive P where
   | mk : List (P × Nat) → P
 
+-- Nested through a type whose constructor holds a nested type at a max
+-- level, as Cedar's `Value` does with its `Map Attr Value`: MyMap.mk holds a
+-- `List.{max u v} (α × β)`. Put in u = v = 0, the official kernel writes the
+-- level `0`, and the recursor must say `List.{0}` too, not `List.{max 0 0}`.
+inductive MyMap (α : Type u) (β : Type v) where
+  | mk : List (α × β) → MyMap α β
+inductive Value where
+  | prim : Nat → Value
+  | record : MyMap String Value → Value
+
 -- Iota through Tree.rec_1: the IH of node is Tree.rec_1 on the list.
 noncomputable def Tree.size (t : Tree) : Nat :=
   Tree.rec (motive_1 := fun _ => Nat) (motive_2 := fun _ => Nat)

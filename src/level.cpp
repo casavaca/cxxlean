@@ -41,9 +41,15 @@ Idx Levels::instantiate(Idx l, const std::vector<Idx>& ps, const std::vector<Idx
     }
     case LevelKind::Max:
     case LevelKind::IMax: {
+      // As the official instantiate (update_max): a max or imax that
+      // changed is rebuilt with the simplifications of mk_max / mk_imax, so
+      // `max u v` at u = v = 0 is `0`, not `max 0 0`. The two mean the
+      // same, but recursors are compared node by node with the export's,
+      // which Lean built this way: Cedar's `Map Attr Value`, whose
+      // constructor holds a `List.{max u v} (α × β)`, needs it.
       Idx a = instantiate(n.a, ps, us), b = instantiate(n.b, ps, us);
       if (a == n.a && b == n.b) return l;
-      return push({n.kind, a, b});
+      return n.kind == LevelKind::Max ? mk_max(a, b) : mk_imax(a, b);
     }
   }
   return l;
