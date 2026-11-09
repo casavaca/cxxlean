@@ -10,8 +10,8 @@ and quotient types, and computes with recursors (iota), Quot.lift /
 Quot.ind and Nat / String literals, with GMP arithmetic for Nat functions
 whose fingerprint is Lean's own. Terms are hash-consed within a
 declaration. On the arena test package: 202 correct, 0 wrong, 5 declined
-(perf tests that need more steps or terms than allowed). Init: 70 s,
-734 MB peak.
+(perf tests that need more steps or terms than allowed). Init: every
+declaration checked, 62 s, 293 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|
@@ -42,6 +42,8 @@ must report no kernel error and no crash.
 ctest --test-dir build                  # unit tests
 tests/lean/export.sh                    # regenerate the test inputs from tests/lean/*.lean
 tools/nat_fingerprints.sh               # regenerate src/nat_fingerprints.inc (see the script)
+SMOKE_ONLY=name build/infer_smoke data/init.ndjson   # check one declaration, print its unfold counts
+lean tools/kernel_unfolds.lean          # the official kernel's unfold counts, to compare
 ```
 
 Arena test files:

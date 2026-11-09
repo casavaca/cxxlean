@@ -10,7 +10,10 @@
 #include <cstdio>
 #include <chrono>
 #include <cstdlib>
+#include <algorithm>
 #include <map>
+#include <unordered_map>
+#include <vector>
 #include <string>
 
 #include "../src/typecheck.hpp"
@@ -42,8 +45,14 @@ int main(int argc, char** argv) {
   // SMOKE_SLOW=1: print each declaration that takes over half a second or
   // makes over two million nodes, and each one that declines.
   const bool slow = std::getenv("SMOKE_SLOW") != nullptr;
+  // SMOKE_ONLY=name: check only that declaration (the others are read, and
+  // used, but not checked), and print what it unfolded, the most first.
+  const char* only = std::getenv("SMOKE_ONLY");
+  std::unordered_map<Idx, uint64_t> counts;
+  if (only) tc.count_unfolds(&counts);
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
     const Decl& d = ex.decls[i];
+    if (only && ex.name_to_string(d.name) != only) continue;
     const auto start = std::chrono::steady_clock::now();
     const size_t nodes = ex.exprs.size();
     if (slow) std::fprintf(stderr, "\r%u %s\033[K", i, ex.name_to_string(d.name).c_str());
@@ -69,6 +78,15 @@ int main(int argc, char** argv) {
   }
 
   for (const auto& [k, v] : tally) std::printf("%8d  %s\n", v, k.c_str());
+  if (only) {
+    std::vector<std::pair<uint64_t, Idx>> top;
+    uint64_t total = 0;
+    for (const auto& [n, c] : counts) top.push_back({c, n}), total += c;
+    std::sort(top.rbegin(), top.rend());
+    std::printf("%llu unfolds\n", static_cast<unsigned long long>(total));
+    for (size_t i = 0; i < top.size() && i < 40; ++i)
+      std::printf("%10llu  %s\n", static_cast<unsigned long long>(top[i].first), ex.name_to_string(top[i].second).c_str());
+  }
   if (!first_error.empty()) std::printf("first kernel error: %s\n", first_error.c_str());
   std::printf("%zu decls, %zu exprs, %zu levels\n", ex.decls.size(), ex.exprs.size(), ex.levels.size());
   return 0;

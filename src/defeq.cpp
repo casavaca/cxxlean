@@ -244,8 +244,9 @@ TypeChecker::LBool TypeChecker::lazy_delta_reduction(Idx& t, Idx& s) {
   while (true) {
     // 5 ≡ succ x: compare 4 with x (literal.cpp).
     if (const LBool r = is_def_eq_offset(t, s); r != LBool::Undef) return r;
-    // Nat.succ 4 on one side, closed: compute it to 5 first.
-    if (!x_.has_fvar(t) && !x_.has_fvar(s)) {
+    // Nat.succ 4 or Nat.add 2 3 on one side, closed (or in eager mode):
+    // compute it first.
+    if ((!x_.has_fvar(t) && !x_.has_fvar(s)) || eager_reduce_) {
       if (const Idx v = reduce_nat(t); v != kNone) return is_def_eq_core(v, s) ? LBool::True : LBool::False;
       if (const Idx v = reduce_nat(s); v != kNone) return is_def_eq_core(t, v) ? LBool::True : LBool::False;
     }
@@ -280,6 +281,11 @@ bool TypeChecker::lazy_delta_proj_reduction(Idx& t, Idx& s, Idx sname, uint32_t 
 bool TypeChecker::is_def_eq_core(Idx t, Idx s) {
   LBool r = quick_is_def_eq(t, s);
   if (r != LBool::Undef) return r == LBool::True;
+
+  // Proofs by reflection, as the official kernel: `decide p = true` is
+  // proved by `Eq.refl true`. When s is Bool.true and t is closed (or in
+  // eager mode), compute t all the way rather than lazily.
+  if ((!x_.has_fvar(t) || eager_reduce_) && is_bool_true(s) && is_bool_true(whnf(t))) return true;
 
   // Compute both sides without delta. Projections are reduced cheaply here,
   // without unfolding the structure: for `a.1 ≡ b.1` we want to try a ≡ b

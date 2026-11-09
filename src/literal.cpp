@@ -77,6 +77,7 @@ const TypeChecker::LitConsts& TypeChecker::lit_consts() {
       else if (n == "List.cons") lit_.cons = d.name;
       else if (n == "Bool.true") lit_.bool_true = d.name;
       else if (n == "Bool.false") lit_.bool_false = d.name;
+      else if (n == "eagerReduce") lit_.eager_reduce = d.name;
       for (int k = 0; k < kNumGmpOps; ++k)
         if (n == kGmpOps[k]) lit_.ops[k] = d.name;
     }

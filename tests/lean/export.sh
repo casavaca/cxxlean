@@ -16,4 +16,6 @@ $T/bin/lean -o Literals.olean Literals.lean
 $T/bin/leanexport Literals -- isZero_five isZero_zero five_succ zero_zero succ_four two_add_three ab > literals.ndjson
 $T/bin/lean -o Nested.olean Nested.lean
 $T/bin/leanexport Nested -- Tree T U Rose P size_three size_one > nested.ndjson
-rm Recursors.olean Quot.olean Literals.olean Nested.olean
+$T/bin/lean -o Eager.olean Eager.lean
+$T/bin/leanexport Eager -- under_let closed > eager.ndjson
+rm Recursors.olean Quot.olean Literals.olean Nested.olean Eager.olean

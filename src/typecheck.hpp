@@ -77,6 +77,11 @@ class TypeChecker {
   // including what it uses. See fingerprint.cpp.
   Hash decl_fingerprint(uint32_t i);
 
+  // Diagnostics, as the official kernel's `diagnostics` option: when set,
+  // counts each delta unfolding of a constant and each recursor or Quot
+  // reduction, by name, into *counts.
+  void count_unfolds(std::unordered_map<Idx, uint64_t>* counts) { unfold_counts_ = counts; }
+
   Exprs& exprs() { return x_; }
   Levels& levels() { return lv_; }
 
@@ -118,6 +123,7 @@ class TypeChecker {
         list = kNone, nil = kNone, cons = kNone;
     int nat_ok = 0, string_ok = 0;  // shape checked: 0 not yet, 1 fine, 2 not the usual one
     Idx bool_true = kNone, bool_false = kNone;
+    Idx eager_reduce = kNone;  // eagerReduce, a hint (infer_app)
     Idx ops[kNumGmpOps] = {};      // the names of kGmpOps (kNone if absent)
     int trusted[kNumGmpOps] = {};  // fingerprint checked: 0 not yet, 1 Lean's own, 2 not
   };
@@ -206,6 +212,19 @@ class TypeChecker {
   Export& ex_;
   Levels lv_;
   Exprs x_;
+
+  // The official m_eager_reduce: set while checking an argument written
+  // `eagerReduce _ a` (infer_app). Lean's decide and grind wrap in it the
+  // facts their proofs compute; def eq then computes Nat arithmetic with
+  // GMP even on terms with free variables (let variables, mostly), which it
+  // otherwise leaves to lazy unfolding.
+  bool eager_reduce_ = false;
+  bool is_bool_true(Idx e) { return x_.kind(e) == ExprKind::Const && x_.const_name(e) == lit_consts().bool_true; }
+
+  std::unordered_map<Idx, uint64_t>* unfold_counts_ = nullptr;
+  void record_unfold(Idx name) {
+    if (unfold_counts_) ++(*unfold_counts_)[name];
+  }
 
   // The declaration being checked (set by check_decl): its universe
   // parameters, its safety, and how many declarations it may refer to (those

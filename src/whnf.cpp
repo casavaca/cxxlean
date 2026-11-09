@@ -118,14 +118,17 @@ Idx TypeChecker::unfold_definition(Idx e) {
   }
   const Decl* d = is_delta(e);
   if (!d) return kNone;
+  record_unfold(d->name);
   return x_.instantiate_lparams(d->value, d->lparams, x_.const_levels(e), lv_);
 }
 
 // A recursor that computes: Quot.lift and Quot.ind on Quot.mk (quot.cpp),
 // or iota. kNone when `e` is neither.
 Idx TypeChecker::reduce_recursor(Idx e) {
-  const Idx r = quot_reduce_rec(e);
-  return r != kNone ? r : inductive_reduce_rec(e);
+  Idx r = quot_reduce_rec(e);
+  if (r == kNone) r = inductive_reduce_rec(e);
+  if (r != kNone) record_unfold(x_.const_name(x_.get_app_fn(e)));
+  return r;
 }
 
 // iota, the official inductive_reduce_rec (inductive.h). For

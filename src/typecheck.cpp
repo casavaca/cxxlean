@@ -75,8 +75,23 @@ Idx TypeChecker::infer_app(Idx e, bool infer_only) {
   const Idx f_type = ensure_pi(infer_type_core(x_.app_fn(e), infer_only));
   if (!infer_only) {
     // `f a` is well typed when the type of a is the domain of f.
-    const Idx a_type = infer_type_core(x_.app_arg(e), false);
-    if (!is_def_eq(a_type, x_.binding_domain(f_type))) throw KernelError("application type mismatch");
+    const Idx a = x_.app_arg(e);
+    const Idx a_type = infer_type_core(a, false);
+    // `eagerReduce _ a`: compare in eager mode (eager_reduce_).
+    const Idx head = x_.get_app_fn(a);
+    const bool eager = x_.kind(head) == ExprKind::Const && x_.const_name(head) == lit_consts().eager_reduce &&
+                       lit_.eager_reduce != kNone && x_.get_app_args(a).size() == 2;
+    const bool saved = eager_reduce_;
+    eager_reduce_ = saved || eager;
+    bool ok;
+    try {
+      ok = is_def_eq(a_type, x_.binding_domain(f_type));
+    } catch (...) {
+      eager_reduce_ = saved;
+      throw;
+    }
+    eager_reduce_ = saved;
+    if (!ok) throw KernelError("application type mismatch");
   }
   // The result type is the codomain with the argument put in for the bound
   // variable. The argument is closed, as `instantiate` requires.
