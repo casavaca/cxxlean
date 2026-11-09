@@ -5,22 +5,23 @@ ndjson files (format 3.1.x), aimed at the [Lean Kernel Arena](https://arena.lean
 The goal is to check large libraries such as Mathlib in little memory.
 
 Status: the checker checks axioms, definitions, theorems, opaques,
-inductive types with their constructors and recursors, and quotient types,
-and computes with recursors (iota), Quot.lift / Quot.ind and Nat / String
-literals, with GMP arithmetic for Nat functions whose fingerprint is Lean's
-own; it declines nested inductive types. Terms are hash-consed within a
-declaration. On the arena test package: 198 correct, 0 wrong, 9 declined,
-0 timeouts. Init: 69 s, 731 MB peak.
+inductive types (mutual and nested) with their constructors and recursors,
+and quotient types, and computes with recursors (iota), Quot.lift /
+Quot.ind and Nat / String literals, with GMP arithmetic for Nat functions
+whose fingerprint is Lean's own. Terms are hash-consed within a
+declaration. On the arena test package: 202 correct, 0 wrong, 5 declined
+(perf tests that need more steps or terms than allowed). Init: 70 s,
+734 MB peak.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Read the ndjson export into flat tables; ids defined before use, no duplicate names | done |
 | M1 | Expression core: free variables, instantiate / abstract, infer, whnf, definitional equality, universe level comparison, proof irrelevance, eta | done: infer with checks, whnf (beta, delta, zeta, projections), level equivalence by normalization, definitional equality with lazy delta, proof irrelevance, eta, unit eta and structure eta; declarations checked in file order |
 | M2 | Inductive types (generate the recursor and compare), Quot | done: the types of a block (parameters, indices, universe), constructors (parameters, field universes, positivity, return type), recursors generated and compared with the export (large elimination, K, types, rules), iota (with K and structure eta); Quot (the four built-in types, Eq's shape, the rules of lift and ind) |
-| M3 | Nat / String literals, nested inductives | in progress: literals as constructors (infer, iota, projections, def eq), with Nat and String checked to be the usual ones; GMP arithmetic, trusted only for definitions whose fingerprint (SHA-256 over the dependency closure) is Lean's own, 4.34.1 and 4.35.0-rc4; next nested inductive types |
+| M3 | Nat / String literals, nested inductives | done: literals as constructors (infer, iota, projections, def eq), with Nat and String checked to be the usual ones; GMP arithmetic, trusted only for definitions whose fingerprint (SHA-256 over the dependency closure) is Lean's own, 4.34.1 and 4.35.0-rc4; nested inductive types as auxiliary members of the block, with the uniform-occurrence check | done |
 | M4 | Speed and memory | |
 
-Next: nested inductive types (M3).
+Next: M4, speed and memory.
 
 ## Build and run
 

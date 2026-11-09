@@ -256,9 +256,16 @@ int main() {
   check(!with_field([&](Idx I) { return pi(I, I); }), "(I → I): takes an I in");
   check(!with_field([&](Idx I) { return pi(Nat, pi(I, I)); }), "(Nat → I → I): takes an I in");
   check(!with_field([&](Idx I) { return pi(pi(I, Nat), Nat); }), "((I → Nat) → Nat): I left of a left");
-  // (List I): nested, which declines rather than being rejected.
-  check(with_field([&](Idx I) { return x.app(List, I); }) && why == "nested inductive types",
-        "(List I): a nested inductive, declined");
+  // (List I): nested (section 9). The block gets an auxiliary member,
+  // `List I`, whose constructors are List's with α := I.
+  check(with_field([&](Idx I) { return x.app(List, I); }), "(List I): a nested inductive");
+  // (n : Nat) → List ((fun _ => I) n): List's parameter uses the field n,
+  // so there is no one type `List …` to copy.
+  check(!with_field([&](Idx I) {
+          const Idx f = x.binder(ExprKind::Lam, anon, Nat, I, BinderInfo::Default);
+          return pi(Nat, x.app(List, x.app(f, x.bvar(0))));
+        }),
+        "(n : Nat) → List ((fun _ => I) n): a nested parameter that uses a field");
 
   // The return type (section 3: parameters as they are).
   check(!accepted({{type, 0, 0, {}, {{fixed(Nat), 0}}}}), "mk : Nat, not returning I");

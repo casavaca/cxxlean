@@ -154,8 +154,7 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   const size_t major_idx = nstart + rec->num_indices;
   if (major_idx >= args.size()) return kNone;  // no major premise yet
 
-  // I in I.rec: the type of the major premise.
-  const Idx induct = ex_.names[rec->name].pre;
+  const Idx induct = major_induct(*rec);
   Idx major = args[major_idx];
   if (rec->k) major = to_cnstr_when_K(*rec, induct, major);
   major = whnf(major);
@@ -182,6 +181,22 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   for (size_t i = fields.size() - rule->nfields; i < fields.size(); ++i) r = x_.app(r, fields[i]);
   for (size_t i = major_idx + 1; i < args.size(); ++i) r = x_.app(r, args[i]);
   return r;
+}
+
+// The inductive type of a recursor's major premise, read off its type (the
+// official get_major_induct): I for I.rec, but List for Tree.rec_1 of a
+// nested Tree. kNone if the type is not as expected.
+Idx TypeChecker::major_induct(const Decl& rec) {
+  if (auto it = major_induct_.find(rec.name); it != major_induct_.end()) return it->second;
+  Idx t = rec.type;
+  const size_t major_idx = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices;
+  for (size_t i = 0; i < major_idx && x_.kind(t) == ExprKind::Pi; ++i) t = x_.binding_body(t);
+  Idx r = kNone;
+  if (x_.kind(t) == ExprKind::Pi) {
+    const Idx fn = x_.get_app_fn(x_.binding_domain(t));
+    if (x_.kind(fn) == ExprKind::Const) r = x_.const_name(fn);
+  }
+  return major_induct_[rec.name] = r;
 }
 
 // K (inductive.cpp, section 8). For a K target such as Eq, a major premise
