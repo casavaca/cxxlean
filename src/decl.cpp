@@ -38,8 +38,9 @@ void TypeChecker::check_decl(uint32_t i) {
     eqv_success_.reset();
     eqv_failure_.reset();
   };
-  // Without hash-consing (M4) one declaration can make terms without end:
-  // past kMaxDeclTerms (about 1.3 GB) it declines instead.
+  // A declaration whose terms fill the table past kMaxDeclTerms (about
+  // 1.3 GB), even with collect.cpp dropping what it can, declines instead
+  // of exhausting memory.
   x_.set_limit(m.exprs + kMaxDeclTerms);
   try {
     check_decl_core(i);
