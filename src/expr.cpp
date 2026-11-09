@@ -137,8 +137,10 @@ std::vector<Idx> Exprs::get_app_args(Idx e) const {
   return args;
 }
 
-Idx Exprs::instantiate(Idx body, Idx value) {
-  inst_value_ = value;
+Idx Exprs::instantiate(Idx body, uint32_t n, const Idx* s) {
+  if (n == 0) return body;
+  inst_s_ = s;
+  inst_n_ = n;
   inst_done_.reset();
   return instantiate_go(body, 0);
 }
@@ -152,9 +154,10 @@ Idx Exprs::instantiate_go(Idx e, uint32_t depth) {
   Idx r;
   switch (n.kind) {
     case ExprKind::BVar:
-      // `bvar depth` is the variable being replaced. A larger index points
-      // past it, at a binder that is now one closer.
-      r = n.a == depth ? inst_value_ : bvar(n.a - 1);
+      // `bvar depth` … `bvar (depth + n - 1)` are the variables being
+      // replaced. A larger index points past them, at a binder that is now
+      // n closer.
+      r = n.a - depth < inst_n_ ? inst_s_[inst_n_ - 1 - (n.a - depth)] : bvar(n.a - inst_n_);
       break;
     case ExprKind::App: {
       const Idx f = instantiate_go(n.a, depth);

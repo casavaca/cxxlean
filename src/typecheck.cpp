@@ -72,6 +72,22 @@ Idx TypeChecker::infer_const(Idx e, bool infer_only) {
 }
 
 Idx TypeChecker::infer_app(Idx e, bool infer_only) {
+  if (infer_only) {
+    // `f a₁ … aₙ` at once, as the official kernel: walk down the Pis of f's
+    // type, and put the arguments in only when a Pi has to be computed
+    // (ensure_pi), and at the end.
+    const std::vector<Idx> args = x_.get_app_args(e);
+    Idx f_type = infer_type_core(x_.get_app_fn(e), true);
+    uint32_t j = 0;  // args[j…i) are not put in yet
+    for (uint32_t i = 0; i < args.size(); ++i) {
+      if (x_.kind(f_type) != ExprKind::Pi) {
+        f_type = ensure_pi(x_.instantiate(f_type, i - j, args.data() + j));
+        j = i;
+      }
+      f_type = x_.binding_body(f_type);
+    }
+    return x_.instantiate(f_type, static_cast<uint32_t>(args.size()) - j, args.data() + j);
+  }
   const Idx f_type = ensure_pi(infer_type_core(x_.app_fn(e), infer_only));
   if (!infer_only) {
     // `f a` is well typed when the type of a is the domain of f.

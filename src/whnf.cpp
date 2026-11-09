@@ -36,12 +36,13 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
       const Idx f = whnf_core(f0, cheap_proj);
       const std::vector<Idx> args = x_.get_app_args(e);
       if (x_.kind(f) == ExprKind::Lam) {
-        // beta, as many arguments as there are lambdas. Each argument is
-        // closed, as `instantiate` requires.
+        // beta, as many arguments as there are lambdas, all in one
+        // instantiate. Each argument is closed, as `instantiate` requires.
         Idx b = f;
-        size_t i = 0;
-        for (; i < args.size() && x_.kind(b) == ExprKind::Lam; ++i) b = x_.instantiate(x_.binding_body(b), args[i]);
-        for (; i < args.size(); ++i) b = x_.app(b, args[i]);
+        uint32_t m = 0;
+        while (m < args.size() && x_.kind(b) == ExprKind::Lam) b = x_.binding_body(b), ++m;
+        b = x_.instantiate(b, m, args.data());
+        for (size_t i = m; i < args.size(); ++i) b = x_.app(b, args[i]);
         return whnf_core(b, cheap_proj);
       }
       if (f == f0) {

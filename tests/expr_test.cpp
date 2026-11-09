@@ -59,6 +59,16 @@ int main() {
   check(same(x, x.instantiate(x.bvar(0), a), a), "bvar 0 becomes the value");
   check(same(x, x.instantiate(x.bvar(2), a), x.bvar(1)), "bvar 2 is lowered to bvar 1");
 
+  // Several at once: in `fun x y => x y (bvar 2)`, the body is
+  // `bvar 1 bvar 0 (bvar 2)`; putting in [a, c] for x, y gives `a c (bvar 0)`.
+  {
+    const Idx c = x.push_local(anon, prop);
+    const Idx s[2] = {a, c};
+    const Idx b = x.app(x.app(x.bvar(1), x.bvar(0)), x.bvar(2));
+    check(same(x, x.instantiate(b, 2, s), x.app(x.app(a, c), x.bvar(0))), "instantiate with two values");
+    check(same(x, x.instantiate(x.instantiate(b, c), a), x.instantiate(b, 2, s)), "two at once is one after the other");
+  }
+
   // Sharing: a term of size 2^40 as a tree, 41 nodes as a DAG.
   Idx big = a;
   for (int i = 0; i < 40; ++i) big = x.app(big, big);

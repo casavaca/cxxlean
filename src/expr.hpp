@@ -192,7 +192,12 @@ class Exprs {
   // bvar lowered by one, because one binder above them is gone.
   // `value` must be closed, which it is in the checker: it is an FVar or a
   // term built from FVars.
-  Idx instantiate(Idx body, Idx value);
+  Idx instantiate(Idx body, Idx value) { return instantiate(body, 1, &value); }
+  // Several at once, the official instantiate(e, n, s): `bvar i` for i < n
+  // becomes s[n - 1 - i], and every other loose bvar is lowered by n. So
+  // for `(fun x y => b) a c`, instantiate(b, 2, [a, c]) puts c in for y
+  // (bvar 0) and a for x (bvar 1), in one walk over b instead of two.
+  Idx instantiate(Idx body, uint32_t n, const Idx* s);
 
   // The inverse: `e` with the FVar `fvar_node` replaced by `bvar 0`, ready to
   // become the body of a new binder. `e` must be closed.
@@ -272,7 +277,9 @@ class Exprs {
   Idx instantiate_go(Idx e, uint32_t depth);
   Idx abstract_go(Idx e, uint32_t depth);
   Idx instantiate_lparams_go(Idx e);
-  Idx inst_value_ = 0, abs_id_ = 0;
+  const Idx* inst_s_ = nullptr;
+  uint32_t inst_n_ = 0;
+  Idx abs_id_ = 0;
   const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
   Levels* lp_lv_ = nullptr;
   ScratchMap inst_done_, abs_done_, lp_done_;
