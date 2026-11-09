@@ -39,8 +39,8 @@ int main(int argc, char** argv) {
   std::map<std::string, int> tally;
   std::string first_error;
   static const char* const kKinds[] = {"axiom ", "def   ", "thm   ", "opaque", "quot  ", "induct", "ctor  ", "rec   "};
-  // SMOKE_SLOW=1: print each declaration that takes over half a second, with
-  // the expression nodes it made.
+  // SMOKE_SLOW=1: print each declaration that takes over half a second or
+  // makes over two million nodes, and each one that declines.
   const bool slow = std::getenv("SMOKE_SLOW") != nullptr;
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
     const Decl& d = ex.decls[i];
@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
       outcome = "ok";
     } catch (const NotImplemented& n) {
       outcome = std::string("todo: ") + n.what();
+      if (slow) std::fprintf(stderr, "\rTODO %s: %s\n", ex.name_to_string(d.name).c_str(), n.what());
     } catch (const KernelError& k) {
       outcome = "KERNEL ERROR";
       if (first_error.empty()) first_error = ex.name_to_string(d.name) + ": " + k.what();
