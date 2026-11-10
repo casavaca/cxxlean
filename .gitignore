@@ -4,3 +4,4 @@ lean-arena-tests.tar.gz
 data/
 .cache/
 build-*/
+CLAUDE.local.md
