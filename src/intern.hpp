@@ -23,6 +23,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -33,15 +34,17 @@ namespace cxxlean {
 
 class Interner {
  public:
-  // Forgets every node. A table grown large for one declaration goes back
-  // to the small size, so the next declaration does not pay for clearing it.
+  // Forgets every node. The table starts again at the size the last
+  // declaration needed: the next one is often alike, and then it does not
+  // grow the table step by step again (each step moves every node). Clearing
+  // costs no more than the nodes the last declaration put in, and one huge
+  // declaration does not leave a huge table to clear after every small one.
   void reset() {
-    if (slots_.size() > kInitial) {
-      std::vector<Slot>().swap(slots_);
-    } else {
-      std::fill(slots_.begin(), slots_.end(), Slot{0, kNone});
-    }
+    const size_t want = std::max(kInitial, std::bit_ceil(2 * peak_));
+    if (slots_.size() != want) std::vector<Slot>().swap(slots_);
+    slots_.assign(want, Slot{0, kNone});
     count_ = 0;
+    peak_ = 0;
     if constexpr (kPoison) ref_.clear();
   }
 
@@ -62,6 +65,7 @@ class Interner {
   void insert(uint64_t h, Idx idx) {
     if (2 * (count_ + 1) > slots_.size()) grow();  // at most half full
     place(static_cast<uint32_t>(h), idx);
+    peak_ = std::max(peak_, count_);
     if constexpr (kPoison) ref_.emplace(h, idx);
   }
 
@@ -133,6 +137,7 @@ class Interner {
   }
   std::vector<Slot> slots_;
   size_t count_ = 0;
+  size_t peak_ = 0;  // the most nodes held since the last reset
   std::unordered_multimap<uint64_t, Idx> ref_;  // the test build's reference
 };
 

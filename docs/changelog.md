@@ -310,6 +310,23 @@ result is the same term.
 (Billions of cycles on one core, the best of a few runs: the machine
 was shared, and wall-clock times varied by more than the change.)
 
+## 14. The hash-consing index keeps its size
+
+The hash-consing index (§4) is emptied after each declaration, and it
+used to go back to 1024 slots. A declaration that makes a million nodes
+then doubles it eleven times, and each doubling moves every node into a
+fresh table: on cslib that was 7.6% of the time, more than looking nodes
+up. Now the index starts at the size the last declaration needed.
+Declarations in a row are often alike; and since that size follows the
+last declaration, a huge one is not cleared again after every small one.
+
+| | before | after |
+|---|---|---|
+| Init | 67.2 | 65.0 |
+| cslib | 628 | 604 |
+
+(Billions of cycles, as in §13.)
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
