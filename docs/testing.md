@@ -38,21 +38,23 @@ whnf, and both kernels compute it before trying structure eta).
 
 The arena's real-library tests, built with its `lka.py build-test`, and
 Mathlib at the arena's pin (Lean 4.34.1, rev d13f23b). cxxlean's column
-was measured locally, wall clock on one core; the official kernel's and
-kefir's are the arena's own published results, from its CI runners, so the
-columns are not exactly comparable. cxxlean's column will be replaced by
-the arena's once cxxlean has run there.
+was measured locally on 10 November 2026: wall clock on one core of a
+shared machine, one run each (the same binary varied by 10 to 20% between
+busy and quiet hours). The official kernel's and kefir's columns are the
+arena's own published results, from its CI runners, so the columns are
+not exactly comparable. cxxlean's column will be replaced by the arena's
+once cxxlean has run there.
 
 | library | cxxlean | official | kefir |
 |---|---|---|---|
-| Init | 19 s · 0.18 GiB | 44 s · 0.6 GiB | 16 s · 0.2 GiB |
-| Std | 30 s · 0.33 GiB | 79 s · 0.9 GiB | 30 s · 0.3 GiB |
+| Init | 15 s · 0.18 GiB | 44 s · 0.6 GiB | 16 s · 0.2 GiB |
+| Std | 27 s · 0.33 GiB | 79 s · 0.9 GiB | 30 s · 0.3 GiB |
 | reachability | 13 s · 0.37 GiB | 20 s · 1.6 GiB | 4 s · 0.3 GiB |
-| con-leche | 31 s · 0.37 GiB | 70 s · 0.8 GiB | 38 s · 0.3 GiB |
-| Cedar | 36 s · 0.42 GiB | 95 s · 1.3 GiB | 44 s · 0.4 GiB |
-| navier-stokes-euler | 286 s · 0.66 GiB | 690 s · 2.5 GiB | 121 s · 0.6 GiB |
-| cslib | 176 s · 1.10 GiB | 506 s · 3.4 GiB | 119 s · 1.0 GiB |
-| Mathlib | 1004 s · 3.44 GiB | 2610 s · 9.9 GiB | 315 s · 2.3 GiB |
+| con-leche | 31 s · 0.36 GiB | 70 s · 0.8 GiB | 38 s · 0.3 GiB |
+| Cedar | 34 s · 0.42 GiB | 95 s · 1.3 GiB | 44 s · 0.4 GiB |
+| navier-stokes-euler | 249 s · 0.66 GiB | 690 s · 2.5 GiB | 121 s · 0.6 GiB |
+| cslib | 150 s · 1.10 GiB | 506 s · 3.4 GiB | 119 s · 1.0 GiB |
+| Mathlib | 803 s · 3.44 GiB | 2610 s · 9.9 GiB | 315 s · 2.3 GiB |
 
 All are accepted, every declaration checked (Mathlib: 718,577).
 

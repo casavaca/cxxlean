@@ -342,6 +342,22 @@ and comparing them in place is quicker than the call to `memcmp` that
 reader now tries the application first, as 85% of the nodes are
 applications. Reading Std: 14.3 → 12.0 billion cycles.
 
+§13 to §15 together, before and after run one after the other on a quiet
+machine:
+
+| | before | after |
+|---|---|---|
+| Init | 15.8 s | 14.8 s |
+| Std | 28.4 s | 26.5 s |
+| Cedar | 34.7 s | 33.7 s |
+| cslib | 160 s | 150 s |
+| Mathlib | 937 s | 803 s |
+
+In cycles, Mathlib's gain is 8% (3482 → 3205 billion); the rest of the
+wall-clock gap is the machine. reachability and con-leche, which spend
+their time computing rather than unfolding polymorphic definitions, did
+not change.
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
