@@ -22,18 +22,29 @@ accept it.
 
 ## Results
 
+TODO: copy, or link to, the arena's results.
+
 ## Limits
 
 * Unsafe and partial declarations are declined, not checked (Lean's
   exporter leaves them out unless asked; a safe declaration that uses one
   is rejected).
-* A term nested too deep for the 1 GiB stack crashes the checker instead
-  of declining.
-* What it cannot afford, it declines: a declaration that makes more than
-  2^26 new terms (an arbitrary bound, about 0.8 GB), or a number over
-  128 MB (the official kernel rejects one).
-* Speed and memory compared with the other checkers: to come from the
-  arena's runs.
+* A term nested too deep for the stack crashes the checker instead of
+  declining.
+* What it cannot afford, it declines: a declaration that makes too many
+  new terms, a number too large to compute with, or a literal opened one
+  layer at a time too often (structural recursion on a huge number).
+
+The bounds are constants, set by hand; any of them can be raised if a
+real library needs it:
+
+| bound | value | constant |
+|---|---|---|
+| stack of the checking thread | 1 GiB | `kStackBytes`, `src/stack.hpp` |
+| new terms in one declaration | 2^26, about 0.8 GB | `kMaxDeclTerms`, `src/typecheck.hpp` |
+| size of a number | 128 MB (the official kernel rejects a larger one) | `kMaxNatBytes`, `src/literal.cpp` |
+| literal layers opened in one declaration | 10^7 | `kLitSteps`, `src/typecheck.hpp` |
+| how far an export id may skip ahead | 2^16 | `kMaxGap`, `src/export.cpp` |
 
 ## Build and run
 
