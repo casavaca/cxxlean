@@ -28,11 +28,15 @@
 // as whnf calls whnf on a recursor's major premise; each collects its own
 // region only, which is above its callers' regions, like a stack.
 //
-// The caches point at terms too. They do not keep a term alive: an entry
-// whose key or value is dropped is dropped with it, and the others follow
-// their terms down. The cost is that a dropped term computed again later is
-// computed afresh. (The official kernel's caches keep their terms alive,
-// which is why it needs 4 GB on arena's magma-list-pair-n21.)
+// The caches point at terms too. A key does not keep itself alive: an
+// entry whose key is dropped is dropped with it, as nobody can ask that
+// question again. But a key that is kept keeps its value (the pair is an
+// "ephemeron"), as the question may come again. Without that, a value that
+// only the cache held was dropped while its key lived on, and computed
+// afresh every time: arena's reachability, a breadth-first search run by
+// `decide`, took 28 minutes instead of 14 seconds. The kept entries follow
+// their terms down. (The official kernel's caches keep every key alive as
+// well, which is why it needs 4 GB on arena's magma-list-pair-n21.)
 //
 // When. Compacting walks what is kept and the caches, so it is worth doing
 // only when much more has been made since: at first after kRegionMin new
@@ -66,8 +70,17 @@ void relocate(IdxMap& cache, F nodes) {
 }  // namespace
 
 void TypeChecker::collect_core(Region& r, std::initializer_list<Idx*> roots) {
+  // The caches' entries, as (key, value): a value stays while its key does.
+  std::vector<std::pair<Idx, Idx>> entries;
+  for (const IdxMap* c : {&infer_cache_[0], &infer_cache_[1], &whnf_cache_, &whnf_core_cache_})
+    c->for_each([&](uint64_t k, Idx v) {
+      if (v >= r.mark.exprs) entries.push_back({static_cast<Idx>(k), v});
+    });
+  lparams_cache_.for_each([&](uint64_t k, Idx v) {
+    if (v >= r.mark.exprs) entries.push_back({static_cast<Idx>(k >> 32), v});
+  });
   Exprs::Relocation moved;
-  if (!x_.compact(r.mark, std::vector<Idx*>(roots), moved)) {
+  if (!x_.compact(r.mark, std::vector<Idx*>(roots), moved, entries)) {
     r.next = ex_.exprs.size() + kRegionMin;  // a new variable is in use: try again later
     return;
   }

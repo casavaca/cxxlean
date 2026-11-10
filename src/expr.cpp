@@ -349,7 +349,8 @@ void set_children(ExprNode& n, const Idx in[3]) {
 // A node is made after its children, so it has a larger Idx than they do.
 // Hence (1) only nodes at or past the mark need walking, and (2) copying the
 // kept nodes in Idx order copies every child before its parent.
-bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& moved) {
+bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& moved,
+                    const std::vector<std::pair<Idx, Idx>>& ephemerons) {
   const Idx base = static_cast<Idx>(m.exprs);
   const size_t end = ex_.exprs.size();
   moved.base_ = base;
@@ -357,20 +358,33 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   moved.kept_.assign((end - base + 63) / 64, 0);
 
   // 1. Mark what the roots reach.
+  auto is_kept = [&](Idx e) {
+    return e < base || (moved.kept_[(e - base) / 64] >> ((e - base) % 64) & 1);
+  };
   std::vector<Idx> todo;
+  auto mark = [&] {  // what todo reaches; false at a variable made after m
+    while (!todo.empty()) {
+      const Idx e = todo.back();
+      todo.pop_back();
+      if (is_kept(e)) continue;
+      moved.kept_[(e - base) / 64] |= uint64_t{1} << ((e - base) % 64);
+      const ExprNode& n = ex_.exprs[e];
+      if (n.kind == ExprKind::FVar && n.a >= m.locals) return false;
+      Idx c[3];
+      for (int i = 0, k = children(n, c); i < k; ++i) todo.push_back(c[i]);
+    }
+    return true;
+  };
   for (Idx* r : roots) todo.push_back(*r);
-  while (!todo.empty()) {
-    const Idx e = todo.back();
-    todo.pop_back();
-    if (e < base) continue;
-    uint64_t& w = moved.kept_[(e - base) / 64];
-    const uint64_t bit = uint64_t{1} << ((e - base) % 64);
-    if (w & bit) continue;
-    w |= bit;
-    const ExprNode& n = ex_.exprs[e];
-    if (n.kind == ExprKind::FVar && n.a >= m.locals) return false;
-    Idx c[3];
-    for (int i = 0, k = children(n, c); i < k; ++i) todo.push_back(c[i]);
+  if (!mark()) return false;
+  // Then what the caches reach from a kept key: an entry's answer is kept
+  // as long as its question is (an "ephemeron"). A value kept this way may
+  // keep the key of another entry, so this goes on until nothing changes.
+  for (bool more = true; more;) {
+    more = false;
+    for (const auto& [k, v] : ephemerons)
+      if (is_kept(k) && !is_kept(v)) todo.push_back(v), more = true;
+    if (!mark()) return false;
   }
   moved.rank_.resize(moved.kept_.size());
   uint32_t count = 0;

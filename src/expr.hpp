@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "export.hpp"
@@ -298,10 +299,13 @@ class Exprs {
   };
   // Of the nodes made after `m`, keeps those the roots reach and drops the
   // rest, the way truncate drops them all; the kept ones move down to fill
-  // the gap, and the roots are updated (TypeChecker::collect). False, with
-  // nothing changed, when a kept node is a variable made after m: its
-  // entry in the local context would have to stay too.
-  bool compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& moved);
+  // the gap, and the roots are updated (TypeChecker::collect). Each pair
+  // (key, value) of `ephemerons` keeps value as long as key is kept: the
+  // caches' entries. False, with nothing changed, when a kept node is a
+  // variable made after m: its entry in the local context would have to
+  // stay too.
+  bool compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& moved,
+               const std::vector<std::pair<Idx, Idx>>& ephemerons = {});
 
   // --- universe parameters -------------------------------------------------
   // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every
