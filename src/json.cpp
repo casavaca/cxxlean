@@ -53,13 +53,13 @@ size_t Ref::size() const {
 std::optional<uint64_t> Ref::as_u64() const {
   if (!is(Kind::Number)) return std::nullopt;
   std::string_view t = doc_->nodes_[id_].text;
-  if (t.empty()) return std::nullopt;
+  // Up to 19 digits always fit in 64 bits; 20 digits fit up to UINT64_MAX,
+  // and digit strings of the same length compare as numbers.
+  if (t.empty() || t.size() > 20 || (t.size() == 20 && t > "18446744073709551615")) return std::nullopt;
   uint64_t v = 0;
   for (char c : t) {
     if (c < '0' || c > '9') return std::nullopt;
-    uint64_t d = static_cast<uint64_t>(c - '0');
-    if (v > (UINT64_MAX - d) / 10) return std::nullopt;
-    v = v * 10 + d;
+    v = v * 10 + static_cast<uint64_t>(c - '0');
   }
   return v;
 }

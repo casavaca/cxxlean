@@ -327,6 +327,15 @@ last declaration, a huge one is not cleared again after every small one.
 
 (Billions of cycles, as in §13.)
 
+## 15. Reading a number
+
+Reading a number checked at every digit whether the next one would
+overflow 64 bits, a division each time: 12% of reading. A number of up to
+19 digits always fits, and one of 20 fits if, as a string, it is at most
+`18446744073709551615`; so the digits are now read without checks.
+Reading Std: 15.0 → 14.3 billion cycles. (Reading is 5 to 15% of a
+library's time; Mathlib's takes 41 s.)
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
