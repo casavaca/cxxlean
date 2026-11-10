@@ -1273,7 +1273,7 @@ way to use one. A function by recursion and a proof by induction are both
 applications of it:
 
 ```lean
-noncomputable def double (n : Nat) : Nat :=
+def double (n : Nat) : Nat :=
   Nat.rec (motive := fun _ => Nat) 0 (fun _ ih => ih + 2) n
 
 example : double 2 = 4 := rfl
@@ -1440,7 +1440,7 @@ by node up to binder names (`is_equal`, `src/inductive.cpp`).
 ### The problem
 
 ```lean
-noncomputable def double : Nat → Nat :=
+def double : Nat → Nat :=
   Nat.rec (motive := fun _ => Nat) 0 (fun _ ih => Nat.succ (Nat.succ ih))
 
 example : double 2 = 4 := rfl
@@ -1450,6 +1450,58 @@ The kernel accepts this only if **whnf** can compute `double 2`. After
 delta and beta it has `Nat.rec M 0 s 2`, where M is the motive and s the
 succ case. The head is a recursor: it has no value to unfold. It needs a
 rule of its own.
+
+*You might ask: who turns a definition by pattern matching into
+`Nat.rec`?* Lean's elaborator, before the kernel sees anything: an export
+has no `match` and no recursion. For
+
+```lean
+def double : Nat → Nat
+  | 0     => 0
+  | n + 1 => Nat.succ (Nat.succ (double n))
+```
+
+`#print double` shows, cut down:
+
+```
+double = fun x => Nat.brecOn x double._f
+
+double._f x f = match x with
+  | 0      => 0
+  | n.succ => succ (succ f.1)
+```
+
+The `match` becomes `Nat.casesOn`, a `Nat.rec` that ignores the IH. The
+recursive call becomes `f.1`: `Nat.brecOn` builds, with `Nat.rec`, a
+table `f` of the results for every smaller value (`f.1` for n, `f.2.1`
+for n - 1, ...), so that a function like `fib`, which needs two earlier
+results, has them both. The definition at the top is what remains with
+the table taken out.
+
+*And if the call is not on a field?*
+
+```lean
+def my : Nat → Nat
+  | 0     => 0
+  | n + 1 => Nat.succ (my (Nat.pred n))
+```
+
+The table holds the results for the fields, and `pred n` is not one. So
+Lean proves `pred n < n + 1` and uses well-founded recursion:
+
+```
+my = WellFounded.Nat.fix (fun x => x)
+  (fun a rec => match a with
+    | 0      => 0
+    | n.succ => succ (rec (pred n) proof))
+```
+
+`rec` makes the recursive call, and asks for a proof that its argument
+is smaller. In Lean 4.35, `WellFounded.Nat.fix` runs on fuel: it recurses
+with `Nat.rec` on `n + 1`, one step per call, so the kernel again
+computes by iota. Lean marks `my` irreducible, and `rfl` fails in the
+elaborator; with `unseal my in` or `by decide +kernel` the kernel gets
+the term, and computes `my 3 = 2`.
 
 ### Where the rule comes from
 
@@ -1590,7 +1642,7 @@ has one, `loopAcc`. Nobody computes proofs, except the kernel when a
 recursor takes one apart:
 
 ```lean
-noncomputable def loopPair : Nat × Nat :=
+def loopPair : Nat × Nat :=
   Acc.rec (motive := fun _ _ => Nat × Nat)
     (fun _ _ _ => (0, 0)) loopAcc
 
@@ -1600,6 +1652,9 @@ noncomputable def prodConst (p : Nat × Nat) :=
 
 -- the theorem: prodConst loopPair = 1
 ```
+
+(`noncomputable` is for Lean's compiler, which makes code for `#eval`: it
+cannot compile `Prod.rec` yet. The kernel ignores it.)
 
 Computing `loopPair` first means computing its `Acc.rec`, which means
 computing `loopAcc`, forever. Eta needs none of it:
