@@ -36,8 +36,8 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 5; ++i) pis.push_back(t), t = x.binding_body(t);
     Idx body = x.instantiate(t, x.sort(Levels::zero()));
     for (int i = 3; i >= 0; --i) {
-      const auto [name, domain, b, info] = x.binder_of(pis[i]);
-      body = x.binder(ExprKind::Pi, name, domain, body, info);
+      const auto [domain, b, info] = x.binder_of(pis[i]);
+      body = x.binder(ExprKind::Pi, domain, body, info);
     }
     lift.type = body;
   });

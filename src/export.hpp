@@ -52,19 +52,30 @@ struct ExprNode {
   // range (see Exprs::loose_bvar_range), or 0x7FFF when the range is too
   // big for them. These 2 bytes were padding before.
   uint16_t info = 0;
-  Idx a = kNone, b = kNone, c = kNone, d = kNone;
+  Idx a = kNone, b = kNone;
+  // Two fields, 12 bytes in all: what App needs, and App is 85% of
+  // Mathlib's nodes. The kinds with more fields keep the rest in
+  // Export::extra, from index b on:
+  //
   // BVar:   a = de Bruijn index
   // Sort:   a = level
-  // Const:  a = name, b = first level in `level_lists`, c = number of levels
+  // Const:  a = name; extra[b] = n, the number of universe arguments,
+  //         extra[b+1 .. b+n] = the levels
   // App:    a = function, b = argument
-  // Lam/Pi: a = binder name, b = binder type, c = body
-  // Let:    a = name, b = type, c = value, d = body
+  // Lam/Pi: a = binder type, b = body; bi = the binder's brackets
+  // Let:    a = type; extra[b] = value, extra[b+1] = body
   // NatLit: a = index into `nat_lits` (decimal digits)
   // StrLit: a = index into `strings`
-  // Proj:   a = structure name, b = field index, c = structure value
+  // Proj:   a = structure value; extra[b] = structure name, extra[b+1] = field index
   // MData:  a = the wrapped expression (the metadata itself is dropped)
   // FVar:   a = id in the local context (never in the export; the checker makes them)
+  //
+  // A binder's name (the x of `fun x => b`) is not kept: it is for people,
+  // the kernel never looks at it, as `fun x => x` and `fun y => y` are the
+  // same term. Leaving it out lets Lam and Pi fit in two fields, and makes
+  // such terms one node.
 };
+static_assert(sizeof(ExprNode) == 12);
 
 // --- The node tables, and the poisoned test build --------------------------
 //
@@ -174,7 +185,7 @@ struct Export {
   std::vector<NameNode> names;    // canonical names; id 0 is anonymous
   NodeTable<LevelNode> levels;  // indexed by export id; id 0 is zero
   NodeTable<ExprNode> exprs;    // indexed by export id
-  std::vector<Idx> level_lists;   // universe arguments of Const nodes
+  std::vector<Idx> extra;         // the fields of Const, Let and Proj nodes that do not fit (ExprNode)
 
   std::vector<Decl> decls;  // in file order
   std::vector<InductBlock> blocks;

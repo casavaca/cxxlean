@@ -40,7 +40,7 @@ void TypeChecker::check_decl(uint32_t i) {
     eqv_failure_.reset();
   };
   // A declaration whose terms fill the table past kMaxDeclTerms (about
-  // 1.3 GB), even with collect.cpp dropping what it can, declines instead
+  // 0.8 GB of nodes), even with collect.cpp dropping what it can, declines instead
   // of exhausting memory.
   x_.set_limit(m.exprs + kMaxDeclTerms);
   try {

@@ -119,17 +119,18 @@ Hash TypeChecker::expr_fp(Idx e, uint32_t block) {
       break;
     }
     case ExprKind::App: h.tag("app").hash(expr_fp(n.a, block)).hash(expr_fp(n.b, block)); break;
-    case ExprKind::Lam: h.tag("lam").hash(expr_fp(n.b, block)).hash(expr_fp(n.c, block)); break;
-    case ExprKind::Pi: h.tag("pi").hash(expr_fp(n.b, block)).hash(expr_fp(n.c, block)); break;
+    case ExprKind::Lam: h.tag("lam").hash(expr_fp(x_.binding_domain(e), block)).hash(expr_fp(x_.binding_body(e), block)); break;
+    case ExprKind::Pi: h.tag("pi").hash(expr_fp(x_.binding_domain(e), block)).hash(expr_fp(x_.binding_body(e), block)); break;
     case ExprKind::Let:
-      h.tag("let").hash(expr_fp(n.b, block)).hash(expr_fp(n.c, block)).hash(expr_fp(n.d, block));
+      h.tag("let").hash(expr_fp(x_.let_type(e), block)).hash(expr_fp(x_.let_value(e), block));
+      h.hash(expr_fp(x_.let_body(e), block));
       break;
     case ExprKind::NatLit: h.tag("natlit").str(x_.lit_value(e)); break;
     case ExprKind::StrLit: h.tag("strlit").str(x_.lit_value(e)); break;
     case ExprKind::Proj:
       h.tag("proj");
-      ref_fp(h, n.a, block);
-      h.num(n.b).hash(expr_fp(n.c, block));
+      ref_fp(h, x_.proj_sname(e), block);
+      h.num(x_.proj_idx(e)).hash(expr_fp(x_.proj_expr(e), block));
       break;
     case ExprKind::MData: return expr_fp_[key] = expr_fp(n.a, block);
   }

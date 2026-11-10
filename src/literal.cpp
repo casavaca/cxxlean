@@ -38,7 +38,6 @@
 namespace cxxlean {
 
 namespace {
-constexpr Idx kAnon = 0;
 
 // Fingerprints of Lean's own Nat functions, one line per function and Lean
 // version: {name, version, SHA-256}. Made by tools/nat_fingerprints.sh.
@@ -132,7 +131,7 @@ void TypeChecker::check_string_type() {
     if (ok) {
       const Idx u = lv_.param(list->lparams[0]);
       const Idx type_u = x_.sort(lv_.succ(u));
-      const Idx alpha = x_.push_local(kAnon, type_u);
+      const Idx alpha = x_.push_local(type_u);
       const Idx list_a = x_.app(x_.constant(c.list, {u}), alpha);
       const Decl* nil = find_decl(c.nil);
       const Decl* cons = find_decl(c.cons);

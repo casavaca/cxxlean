@@ -8,33 +8,39 @@
 namespace cxxlean {
 
 // Hash-consing (intern.hpp): a node with the content of one made earlier in
-// this declaration is that node. A Const's universe arguments and a NatLit's
-// digits live in side tables, so those two compare by what the tables hold.
+// this declaration is that node. The fields a node keeps in Export::extra,
+// and a NatLit's digits, count by what they hold, not by where.
 uint64_t Exprs::node_hash(const ExprNode& n) const {
   const uint64_t tag = static_cast<uint64_t>(n.kind) | static_cast<uint64_t>(n.bi) << 8;
+  const auto& x = ex_.extra;
   switch (n.kind) {
     case ExprKind::Const: {
       uint64_t h = mix(tag, n.a);
-      for (Idx i = 0; i < n.c; ++i) h = mix(h, ex_.level_lists[n.b + i]);
+      for (Idx i = 0; i <= x[n.b]; ++i) h = mix(h, x[n.b + i]);  // the count, then the levels
       return h;
     }
+    case ExprKind::Let:
+    case ExprKind::Proj: return hash3(n.a, (uint64_t{x[n.b]} << 32) | x[n.b + 1], tag);
     case ExprKind::NatLit: return mix(tag, std::hash<std::string>{}(ex_.nat_lits[n.a]));
-    default:  // most nodes, App above all: the four fields in one go
-      return hash3((uint64_t{n.a} << 32) | n.b, (uint64_t{n.c} << 32) | n.d, tag);
+    default:  // most nodes, App above all: both fields in one go
+      return hash3((uint64_t{n.a} << 32) | n.b, 0, tag);
   }
 }
 
 bool Exprs::same_node(const ExprNode& n, Idx other) const {
   const ExprNode& m = ex_.exprs[other];
   if (m.kind != n.kind || m.bi != n.bi) return false;
+  const auto& x = ex_.extra;
   switch (n.kind) {
     case ExprKind::Const:
-      if (m.a != n.a || m.c != n.c) return false;
-      for (Idx i = 0; i < n.c; ++i)
-        if (ex_.level_lists[m.b + i] != ex_.level_lists[n.b + i]) return false;
+      if (m.a != n.a) return false;
+      for (Idx i = 0; i <= x[n.b]; ++i)
+        if (x[m.b + i] != x[n.b + i]) return false;
       return true;
+    case ExprKind::Let:
+    case ExprKind::Proj: return m.a == n.a && x[m.b] == x[n.b] && x[m.b + 1] == x[n.b + 1];
     case ExprKind::NatLit: return ex_.nat_lits[m.a] == ex_.nat_lits[n.a];
-    default: return m.a == n.a && m.b == n.b && m.c == n.c && m.d == n.d;
+    default: return m.a == n.a && m.b == n.b;
   }
 }
 
@@ -59,29 +65,41 @@ Idx Exprs::nat_lit(const std::string& digits) {
   return r;
 }
 Idx Exprs::sort(Idx level) { return push({.kind = ExprKind::Sort, .a = level}); }
+Idx Exprs::push_with_extra(ExprNode n, std::initializer_list<Idx> fields) {
+  const size_t before = ex_.exprs.size();
+  n.b = static_cast<Idx>(ex_.extra.size());
+  ex_.extra.insert(ex_.extra.end(), fields);
+  const Idx r = push(n);
+  if (ex_.exprs.size() == before) ex_.extra.resize(n.b);  // an earlier node has these fields
+  return r;
+}
+
 Idx Exprs::constant(Idx name, const std::vector<Idx>& levels) {
   const size_t before = ex_.exprs.size();
-  const Idx first = static_cast<Idx>(ex_.level_lists.size());
-  ex_.level_lists.insert(ex_.level_lists.end(), levels.begin(), levels.end());
-  const Idx r = push({.kind = ExprKind::Const, .a = name, .b = first, .c = static_cast<Idx>(levels.size())});
-  if (ex_.exprs.size() == before) ex_.level_lists.resize(first);  // an earlier node has these levels
+  const Idx first = static_cast<Idx>(ex_.extra.size());
+  ex_.extra.push_back(static_cast<Idx>(levels.size()));
+  ex_.extra.insert(ex_.extra.end(), levels.begin(), levels.end());
+  const Idx r = push({.kind = ExprKind::Const, .a = name, .b = first});
+  if (ex_.exprs.size() == before) ex_.extra.resize(first);  // an earlier node has these levels
   return r;
 }
 
 Idx Exprs::app(Idx f, Idx arg) { return push({.kind = ExprKind::App, .a = f, .b = arg}); }
 
-Idx Exprs::binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi) {
-  return push({.kind = kind, .bi = bi, .a = name, .b = type, .c = body});
+Idx Exprs::binder(ExprKind kind, Idx type, Idx body, BinderInfo bi) {
+  return push({.kind = kind, .bi = bi, .a = type, .b = body});
 }
 
-Idx Exprs::proj(Idx sname, uint32_t idx, Idx e) { return push({.kind = ExprKind::Proj, .a = sname, .b = idx, .c = e}); }
-
-Idx Exprs::let(Idx name, Idx type, Idx value, Idx body) {
-  return push({.kind = ExprKind::Let, .a = name, .b = type, .c = value, .d = body});
+Idx Exprs::proj(Idx sname, uint32_t idx, Idx e) {
+  return push_with_extra({.kind = ExprKind::Proj, .a = e}, {sname, idx});
 }
 
-Idx Exprs::push_local(Idx name, Idx type, Idx value, BinderInfo info) {
-  locals_.push_back(Local{name, type, value, info});
+Idx Exprs::let(Idx type, Idx value, Idx body) {
+  return push_with_extra({.kind = ExprKind::Let, .a = type}, {value, body});
+}
+
+Idx Exprs::push_local(Idx type, Idx value, BinderInfo info) {
+  locals_.push_back(Local{type, value, info});
   return fvar(static_cast<Idx>(locals_.size() - 1));
 }
 
@@ -144,20 +162,16 @@ Idx Exprs::instantiate_go(Idx e, uint32_t depth) {
     }
     case ExprKind::Lam:
     case ExprKind::Pi: {
-      const Idx t = instantiate_go(n.b, depth);
-      r = binder(n.kind, n.a, t, instantiate_go(n.c, depth + 1), n.bi);
+      const Idx t = instantiate_go(n.a, depth);
+      r = binder(n.kind, t, instantiate_go(n.b, depth + 1), n.bi);
       break;
     }
-    case ExprKind::Let:
-      n.b = instantiate_go(n.b, depth);
-      n.c = instantiate_go(n.c, depth);
-      n.d = instantiate_go(n.d, depth + 1);
-      r = push(n);
+    case ExprKind::Let: {
+      const Idx t = instantiate_go(let_type(e), depth), v = instantiate_go(let_value(e), depth);
+      r = let(t, v, instantiate_go(let_body(e), depth + 1));
       break;
-    case ExprKind::Proj:
-      n.c = instantiate_go(n.c, depth);
-      r = push(n);
-      break;
+    }
+    case ExprKind::Proj: r = proj(proj_sname(e), proj_idx(e), instantiate_go(n.a, depth)); break;
     case ExprKind::MData: r = instantiate_go(n.a, depth); break;
     default: throw std::logic_error("instantiate: node without loose bvars");
   }
@@ -201,20 +215,16 @@ Idx Exprs::abstract_go(Idx e, uint32_t depth) {
     }
     case ExprKind::Lam:
     case ExprKind::Pi: {
-      const Idx t = abstract_go(n.b, depth);
-      r = binder(n.kind, n.a, t, abstract_go(n.c, depth + 1), n.bi);
+      const Idx t = abstract_go(n.a, depth);
+      r = binder(n.kind, t, abstract_go(n.b, depth + 1), n.bi);
       break;
     }
-    case ExprKind::Let:
-      n.b = abstract_go(n.b, depth);
-      n.c = abstract_go(n.c, depth);
-      n.d = abstract_go(n.d, depth + 1);
-      r = push(n);
+    case ExprKind::Let: {
+      const Idx t = abstract_go(let_type(e), depth), v = abstract_go(let_value(e), depth);
+      r = let(t, v, abstract_go(let_body(e), depth + 1));
       break;
-    case ExprKind::Proj:
-      n.c = abstract_go(n.c, depth);
-      r = push(n);
-      break;
+    }
+    case ExprKind::Proj: r = proj(proj_sname(e), proj_idx(e), abstract_go(n.a, depth)); break;
     case ExprKind::MData: r = abstract_go(n.a, depth); break;
     default: r = e;
   }
@@ -261,25 +271,18 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
     }
     case ExprKind::Lam:
     case ExprKind::Pi: {
-      Idx t = instantiate_lparams_go(n.b), b = instantiate_lparams_go(n.c);
-      if (t != n.b || b != n.c) r = binder(n.kind, n.a, t, b, n.bi);
+      Idx t = instantiate_lparams_go(n.a), b = instantiate_lparams_go(n.b);
+      if (t != n.a || b != n.b) r = binder(n.kind, t, b, n.bi);
       break;
     }
     case ExprKind::Let: {
-      Idx t = instantiate_lparams_go(n.b), v = instantiate_lparams_go(n.c), b = instantiate_lparams_go(n.d);
-      if (t != n.b || v != n.c || b != n.d) {
-        n.b = t;
-        n.c = v;
-        n.d = b;
-        r = push(n);
-      }
+      const Idx t0 = let_type(e), v0 = let_value(e), b0 = let_body(e);
+      Idx t = instantiate_lparams_go(t0), v = instantiate_lparams_go(v0), b = instantiate_lparams_go(b0);
+      if (t != t0 || v != v0 || b != b0) r = let(t, v, b);
       break;
     }
     case ExprKind::Proj:
-      if (Idx s = instantiate_lparams_go(n.c); s != n.c) {
-        n.c = s;
-        r = push(n);
-      }
+      if (Idx s = instantiate_lparams_go(n.a); s != n.a) r = proj(proj_sname(e), proj_idx(e), s);
       break;
     case ExprKind::MData: r = instantiate_lparams_go(n.a); break;
     default: break;  // BVar, FVar, literals: no levels inside
@@ -312,7 +315,7 @@ void Exprs::truncate(const Mark& m) {
     }
   }
   interned_.reset();
-  ex_.level_lists.resize(m.level_lists);
+  ex_.extra.resize(m.extra);
   ex_.nat_lits.resize(m.nat_lits);
   locals_.resize(m.locals);
   drop_wide_ranges(m.exprs);
@@ -320,31 +323,18 @@ void Exprs::truncate(const Mark& m) {
   equal_.reset();
 }
 
-namespace {
 // The children of a node: the fields that are nodes themselves.
-int children(const ExprNode& n, Idx out[3]) {
+int Exprs::children(const ExprNode& n, Idx out[3]) const {
   switch (n.kind) {
-    case ExprKind::App: out[0] = n.a, out[1] = n.b; return 2;
+    case ExprKind::App:
     case ExprKind::Lam:
-    case ExprKind::Pi: out[0] = n.b, out[1] = n.c; return 2;
-    case ExprKind::Let: out[0] = n.b, out[1] = n.c, out[2] = n.d; return 3;
-    case ExprKind::Proj: out[0] = n.c; return 1;
+    case ExprKind::Pi: out[0] = n.a, out[1] = n.b; return 2;
+    case ExprKind::Let: out[0] = n.a, out[1] = ex_.extra[n.b], out[2] = ex_.extra[n.b + 1]; return 3;
+    case ExprKind::Proj:
     case ExprKind::MData: out[0] = n.a; return 1;
     default: return 0;
   }
 }
-void set_children(ExprNode& n, const Idx in[3]) {
-  switch (n.kind) {
-    case ExprKind::App: n.a = in[0], n.b = in[1]; break;
-    case ExprKind::Lam:
-    case ExprKind::Pi: n.b = in[0], n.c = in[1]; break;
-    case ExprKind::Let: n.b = in[0], n.c = in[1], n.d = in[2]; break;
-    case ExprKind::Proj: n.c = in[0]; break;
-    case ExprKind::MData: n.a = in[0]; break;
-    default: break;
-  }
-}
-}  // namespace
 
 // A node is made after its children, so it has a larger Idx than they do.
 // Hence (1) only nodes at or past the mark need walking, and (2) copying the
@@ -394,26 +384,45 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   }
   moved.kept_count_ = count;
 
-  // 2. Copy the kept nodes out, with what their side tables hold.
+  // 2. Copy the kept nodes out, with what their side tables hold, every
+  // child at its new place. n.b of a node with fields in Export::extra
+  // points into kept_extra meanwhile.
   std::vector<ExprNode> kept;
-  std::vector<Idx> kept_levels;
+  std::vector<Idx> kept_extra;
   std::vector<std::string> kept_digits;
   kept.reserve(count);
+  const auto& x = ex_.extra;
   for (Idx e = base; e < end; ++e) {
     if (moved(e) == kNone) continue;
     ExprNode n = ex_.exprs[e];
-    if (n.kind == ExprKind::Const) {
-      const Idx first = static_cast<Idx>(kept_levels.size());
-      kept_levels.insert(kept_levels.end(), ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c);
-      n.b = first;
-    } else if (n.kind == ExprKind::NatLit) {
-      kept_digits.push_back(ex_.nat_lits[n.a]);
-      n.a = static_cast<Idx>(kept_digits.size() - 1);
+    const Idx at = static_cast<Idx>(kept_extra.size());
+    switch (n.kind) {
+      case ExprKind::Const:
+        kept_extra.insert(kept_extra.end(), x.begin() + n.b, x.begin() + n.b + 1 + x[n.b]);
+        n.b = at;
+        break;
+      case ExprKind::Let:
+        kept_extra.push_back(moved(x[n.b]));
+        kept_extra.push_back(moved(x[n.b + 1]));
+        n.a = moved(n.a);
+        n.b = at;
+        break;
+      case ExprKind::Proj:
+        kept_extra.push_back(x[n.b]);
+        kept_extra.push_back(x[n.b + 1]);
+        n.a = moved(n.a);
+        n.b = at;
+        break;
+      case ExprKind::NatLit:
+        kept_digits.push_back(ex_.nat_lits[n.a]);
+        n.a = static_cast<Idx>(kept_digits.size() - 1);
+        break;
+      case ExprKind::App:
+      case ExprKind::Lam:
+      case ExprKind::Pi: n.a = moved(n.a), n.b = moved(n.b); break;
+      case ExprKind::MData: n.a = moved(n.a); break;
+      default: break;
     }
-    Idx c[3];
-    const int k = children(n, c);
-    for (int i = 0; i < k; ++i) c[i] = moved(c[i]);
-    set_children(n, c);
     kept.push_back(n);
   }
 
@@ -428,7 +437,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   } else {
     ex_.exprs.resize(base);
   }
-  ex_.level_lists.resize(m.level_lists);
+  ex_.extra.resize(m.extra);
   ex_.nat_lits.resize(m.nat_lits);
   locals_.resize(m.locals);
   drop_wide_ranges(base);
@@ -436,9 +445,12 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
 
   // 4. Put the kept nodes back, in the same order: node i lands at to_ + i.
   for (ExprNode n : kept) {
-    if (n.kind == ExprKind::Const) {
-      const Idx first = static_cast<Idx>(ex_.level_lists.size());
-      ex_.level_lists.insert(ex_.level_lists.end(), kept_levels.begin() + n.b, kept_levels.begin() + n.b + n.c);
+    size_t len = 0;  // how many fields n keeps in Export::extra
+    if (n.kind == ExprKind::Const) len = 1 + kept_extra[n.b];
+    if (n.kind == ExprKind::Let || n.kind == ExprKind::Proj) len = 2;
+    if (len > 0) {
+      const Idx first = static_cast<Idx>(ex_.extra.size());
+      ex_.extra.insert(ex_.extra.end(), kept_extra.begin() + n.b, kept_extra.begin() + n.b + len);
       n.b = first;
     } else if (n.kind == ExprKind::NatLit) {
       ex_.nat_lits.push_back(std::move(kept_digits[n.a]));
@@ -469,7 +481,7 @@ Idx Exprs::mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
   Idx r = abstract(body, n, vars.data());
   for (uint32_t i = n; i-- > 0;) {
     const Local l = local(vars[i]);  // a copy: binder() may grow the tables
-    r = binder(kind, l.name, abstract(l.type, i, vars.data()), r, l.info);
+    r = binder(kind, abstract(l.type, i, vars.data()), r, l.info);
   }
   return r;
 }
@@ -482,12 +494,14 @@ uint32_t Exprs::struct_hash(Idx e) {
     case ExprKind::BVar:
     case ExprKind::FVar: h = mix(h, n.a); break;
     case ExprKind::Sort: break;                            // levels compare by normal form
-    case ExprKind::Const: h = mix(mix(h, n.a), n.c); break;  // the name, the number of levels
+    case ExprKind::Const: h = mix(mix(h, n.a), const_num_levels(e)); break;  // the name, the number of levels
     case ExprKind::App: h = mix(mix(h, struct_hash(n.a)), struct_hash(n.b)); break;
     case ExprKind::Lam:
-    case ExprKind::Pi: h = mix(mix(h, struct_hash(n.b)), struct_hash(n.c)); break;
-    case ExprKind::Let: h = mix(mix(mix(h, struct_hash(n.b)), struct_hash(n.c)), struct_hash(n.d)); break;
-    case ExprKind::Proj: h = mix(mix(mix(h, n.a), n.b), struct_hash(n.c)); break;
+    case ExprKind::Pi: h = mix(mix(h, struct_hash(n.a)), struct_hash(n.b)); break;  // domain, body
+    case ExprKind::Let:
+      h = mix(mix(mix(h, struct_hash(let_type(e))), struct_hash(let_value(e))), struct_hash(let_body(e)));
+      break;
+    case ExprKind::Proj: h = mix(mix(mix(h, proj_sname(e)), proj_idx(e)), struct_hash(proj_expr(e))); break;
     case ExprKind::NatLit:
     case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(lit_value(e))); break;
     case ExprKind::MData: h = struct_hash(n.a); break;
@@ -516,11 +530,14 @@ bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
     }
     case ExprKind::App: r = is_equal(m.a, n.a, lv) && is_equal(m.b, n.b, lv); break;
     case ExprKind::Lam:
-    case ExprKind::Pi: r = is_equal(m.b, n.b, lv) && is_equal(m.c, n.c, lv); break;  // domain, body
+    case ExprKind::Pi: r = is_equal(m.a, n.a, lv) && is_equal(m.b, n.b, lv); break;  // domain, body
     case ExprKind::Let:
-      r = is_equal(m.b, n.b, lv) && is_equal(m.c, n.c, lv) && is_equal(m.d, n.d, lv);
+      r = is_equal(let_type(a), let_type(b), lv) && is_equal(let_value(a), let_value(b), lv) &&
+          is_equal(let_body(a), let_body(b), lv);
       break;
-    case ExprKind::Proj: r = m.a == n.a && m.b == n.b && is_equal(m.c, n.c, lv); break;
+    case ExprKind::Proj:
+      r = proj_sname(a) == proj_sname(b) && proj_idx(a) == proj_idx(b) && is_equal(proj_expr(a), proj_expr(b), lv);
+      break;
     case ExprKind::NatLit:
     case ExprKind::StrLit: r = lit_value(a) == lit_value(b); break;
     case ExprKind::MData: r = is_equal(m.a, n.a, lv); break;

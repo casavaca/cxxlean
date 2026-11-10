@@ -396,7 +396,7 @@ class AddInductive {
       uint32_t i = 0, nindices = 0;
       Idx type = tc_.whnf(d.type);
       while (x_.kind(type) == ExprKind::Pi) {
-        const auto [name, domain, body, info] = x_.binder_of(type);
+        const auto [domain, body, info] = x_.binder_of(type);
         Idx var;
         if (i < nparams_) {
           if (t == 0) {
@@ -492,15 +492,15 @@ class AddInductive {
         break;
       case ExprKind::Lam:
       case ExprKind::Pi:
-        uniform_occs(n.b, offset, lvls, seen, ctor);
-        uniform_occs(n.c, offset + 1, lvls, seen, ctor);
+        uniform_occs(x_.binding_domain(e), offset, lvls, seen, ctor);
+        uniform_occs(x_.binding_body(e), offset + 1, lvls, seen, ctor);
         break;
       case ExprKind::Let:
-        uniform_occs(n.b, offset, lvls, seen, ctor);
-        uniform_occs(n.c, offset, lvls, seen, ctor);
-        uniform_occs(n.d, offset + 1, lvls, seen, ctor);
+        uniform_occs(x_.let_type(e), offset, lvls, seen, ctor);
+        uniform_occs(x_.let_value(e), offset, lvls, seen, ctor);
+        uniform_occs(x_.let_body(e), offset + 1, lvls, seen, ctor);
         break;
-      case ExprKind::Proj: uniform_occs(n.c, offset, lvls, seen, ctor); break;
+      case ExprKind::Proj: uniform_occs(x_.proj_expr(e), offset, lvls, seen, ctor); break;
       case ExprKind::MData: uniform_occs(n.a, offset, lvls, seen, ctor); break;
       default: break;
     }
@@ -556,15 +556,15 @@ class AddInductive {
         break;
       case ExprKind::Lam:
       case ExprKind::Pi:
-        find_nested(n.b, seen);
-        find_nested(n.c, seen);
+        find_nested(x_.binding_domain(e), seen);
+        find_nested(x_.binding_body(e), seen);
         break;
       case ExprKind::Let:
-        find_nested(n.b, seen);
-        find_nested(n.c, seen);
-        find_nested(n.d, seen);
+        find_nested(x_.let_type(e), seen);
+        find_nested(x_.let_value(e), seen);
+        find_nested(x_.let_body(e), seen);
         break;
-      case ExprKind::Proj: find_nested(n.c, seen); break;
+      case ExprKind::Proj: find_nested(x_.proj_expr(e), seen); break;
       case ExprKind::MData: find_nested(n.a, seen); break;
       default: break;
     }
@@ -667,7 +667,7 @@ class AddInductive {
         Idx type = ctor.type;
         uint32_t i = 0;
         while (x_.kind(type) == ExprKind::Pi) {
-          const auto [bname, domain, body, info] = x_.binder_of(type);
+          const auto [domain, body, info] = x_.binder_of(type);
           const std::string arg = "arg #" + std::to_string(i + 1) + " of " + name;
           Idx var;
           if (i < nparams_) {
@@ -700,7 +700,7 @@ class AddInductive {
     t = tc_.whnf(t);
     if (!has_ind_occ(t)) return;  // not recursive
     if (x_.kind(t) == ExprKind::Pi) {
-      const auto [name, domain, body, info] = x_.binder_of(t);
+      const auto [domain, body, info] = x_.binder_of(t);
       if (has_ind_occ(domain))
         throw KernelError(arg + " has a non positive occurrence of the datatypes being declared");
       check_positivity(x_.instantiate(body, local_for(t)), arg);
@@ -799,7 +799,7 @@ class AddInductive {
     Idx type = ind.ctors[0].type;
     std::vector<Idx> to_check;
     for (uint32_t i = 0; x_.kind(type) == ExprKind::Pi; ++i) {
-      const auto [name, domain, body, info] = x_.binder_of(type);
+      const auto [domain, body, info] = x_.binder_of(type);
       Idx var = i < nparams_ ? params_[i] : local_for(type);
       if (i >= nparams_ && !lv_.normalizes_to_zero(tc_.ensure_sort(tc_.infer(domain)))) to_check.push_back(var);
       type = x_.instantiate(body, var);
@@ -871,7 +871,7 @@ class AddInductive {
       RecInfo info;
       Idx type = tc_.whnf(members_[t].type);
       for (uint32_t i = 0; x_.kind(type) == ExprKind::Pi; ++i) {
-        const auto [name, domain, body, binfo] = x_.binder_of(type);
+        const auto [domain, body, binfo] = x_.binder_of(type);
         Idx var;
         if (i < nparams_) {
           var = params_[i];
@@ -882,9 +882,9 @@ class AddInductive {
         type = tc_.whnf(x_.instantiate(body, var));
       }
       // t : I params indices
-      info.major = x_.push_local(kAnon, x_.mk_app(head(members_[t]), info.indices));
+      info.major = x_.push_local(x_.mk_app(head(members_[t]), info.indices));
       // motive : (indices) → (t : I params indices) → Sort u
-      info.motive = x_.push_local(kAnon, x_.mk_pi(cat(info.indices, {info.major}), x_.sort(elim_level_)));
+      info.motive = x_.push_local(x_.mk_pi(cat(info.indices, {info.major}), x_.sort(elim_level_)));
       infos_.push_back(info);
     }
     // Step 3: a minor premise per constructor, in the order of the block.
@@ -893,7 +893,7 @@ class AddInductive {
         CtorInfo c{ctor.name, {}, {}, kNone};
         Idx type = ctor.type;
         for (uint32_t i = 0; x_.kind(type) == ExprKind::Pi; ++i) {
-          const auto [name, domain, body, binfo] = x_.binder_of(type);
+          const auto [domain, body, binfo] = x_.binder_of(type);
           Idx var;
           if (i < nparams_) {
             var = params_[i];
@@ -909,7 +909,7 @@ class AddInductive {
         std::vector<Idx> ihs;
         for (const RecField& r : c.rec_fields) {
           const Idx ih = x_.app(x_.mk_app(infos_[r.type].motive, r.indices), x_.mk_app(r.field, r.xs));
-          ihs.push_back(x_.push_local(kAnon, x_.mk_pi(r.xs, ih)));
+          ihs.push_back(x_.push_local(x_.mk_pi(r.xs, ih)));
         }
         // The motive at the constructor: motive idx (C params fields), with
         // idx read off the constructor's return type `I params idx`, and the
@@ -918,7 +918,7 @@ class AddInductive {
         const Member& m = members_[t];
         const Idx ctor_app = x_.mk_app(x_.mk_app(x_.constant(ctor.name, m.levels), m.args), c.fields);
         const Idx result = x_.app(x_.mk_app(infos_[t].motive, indices_of(type, t)), ctor_app);
-        c.minor = x_.push_local(kAnon, x_.mk_pi(cat(c.fields, ihs), result));
+        c.minor = x_.push_local(x_.mk_pi(cat(c.fields, ihs), result));
         infos_[t].ctors.push_back(c);
       }
     }
@@ -931,7 +931,7 @@ class AddInductive {
     r = {f, {}, 0, {}};
     Idx t = tc_.whnf(x_.local(f).type);
     while (x_.kind(t) == ExprKind::Pi) {
-      const auto [name, domain, body, info] = x_.binder_of(t);
+      const auto [domain, body, info] = x_.binder_of(t);
       r.xs.push_back(local_for(t));
       t = tc_.whnf(x_.instantiate(body, r.xs.back()));
     }
@@ -1002,7 +1002,7 @@ class AddInductive {
   // elaborator, so a parameter (γ : outParam (Type w)) becomes (γ : Type w),
   // as it is in the recursors Lean generates.
   Idx local_for(Idx pi) {
-    return x_.push_local(x_.binding_name(pi), consume_type_annotations(x_.binding_domain(pi)));
+    return x_.push_local(consume_type_annotations(x_.binding_domain(pi)));
   }
   // outParam A, semiOutParam A, optParam A default and autoParam A tactic are
   // all A (they are definitions that return A); Lean's consumeTypeAnnotations.
@@ -1025,7 +1025,6 @@ class AddInductive {
     a.insert(a.end(), b.begin(), b.end());
     return a;
   }
-  static constexpr Idx kAnon = 0;  // the anonymous name, for the FVars we make
 
   TypeChecker& tc_;
   const Export& ex_;

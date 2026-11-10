@@ -47,7 +47,7 @@ bool same(const Exprs& x, Idx a, Idx b) {
     case ExprKind::Sort: return m.a == n.a;
     case ExprKind::App: return same(x, m.a, n.a) && same(x, m.b, n.b);
     case ExprKind::Lam:
-    case ExprKind::Pi: return same(x, m.b, n.b) && same(x, m.c, n.c);
+    case ExprKind::Pi: return same(x, m.a, n.a) && same(x, m.b, n.b);
     default: return false;
   }
 }
@@ -60,17 +60,16 @@ int main() {
   ex.levels.push_back(LevelNode{});
   Exprs x(ex);
   const Idx prop = x.sort(0);
-  const Idx anon = 0;
 
   // fun y : Prop => bvar 1   (bvar 1 is a variable bound outside)
-  const Idx body = x.binder(ExprKind::Lam, anon, prop, x.bvar(1), BinderInfo::Default);
+  const Idx body = x.binder(ExprKind::Lam, prop, x.bvar(1), BinderInfo::Default);
   check(x.loose_bvar_range(body) == 1, "range of fun y => bvar 1 is 1");
-  check(x.loose_bvar_range(x.binder(ExprKind::Lam, anon, prop, x.bvar(0), BinderInfo::Default)) == 0,
+  check(x.loose_bvar_range(x.binder(ExprKind::Lam, prop, x.bvar(0), BinderInfo::Default)) == 0,
         "fun y => y is closed");
 
-  const Idx a = x.push_local(anon, prop);
+  const Idx a = x.push_local(prop);
   const Idx opened = x.instantiate(body, a);
-  check(same(x, opened, x.binder(ExprKind::Lam, anon, prop, a, BinderInfo::Default)),
+  check(same(x, opened, x.binder(ExprKind::Lam, prop, a, BinderInfo::Default)),
         "instantiate replaces the outer bvar with the fvar");
   check(x.loose_bvar_range(opened) == 0 && x.has_fvar(opened), "opened term is closed and has the fvar");
   check(same(x, x.abstract(opened, a), body), "abstract undoes instantiate");
@@ -81,7 +80,7 @@ int main() {
   // Several at once: in `fun x y => x y (bvar 2)`, the body is
   // `bvar 1 bvar 0 (bvar 2)`; putting in [a, c] for x, y gives `a c (bvar 0)`.
   {
-    const Idx c = x.push_local(anon, prop);
+    const Idx c = x.push_local(prop);
     const Idx s[2] = {a, c};
     const Idx b = x.app(x.app(x.bvar(1), x.bvar(0)), x.bvar(2));
     check(same(x, x.instantiate_rev(b, 2, s), x.app(x.app(a, c), x.bvar(0))), "instantiate with two values");
@@ -96,9 +95,9 @@ int main() {
   {
     const Exprs::Mark m = x.mark();
     const Idx far = x.bvar(40000);
-    const Idx lam = x.binder(ExprKind::Lam, anon, prop, far, BinderInfo::Default);
+    const Idx lam = x.binder(ExprKind::Lam, prop, far, BinderInfo::Default);
     check(x.loose_bvar_range(far) == 40001 && x.loose_bvar_range(lam) == 40000, "wide ranges are exact");
-    check(x.loose_bvar_range(x.binder(ExprKind::Lam, anon, prop, x.bvar(32766), BinderInfo::Default)) == 32766,
+    check(x.loose_bvar_range(x.binder(ExprKind::Lam, prop, x.bvar(32766), BinderInfo::Default)) == 32766,
           "the largest range a node holds itself");
     x.truncate(m);
     check(ex.wide_ranges.empty(), "truncate drops the wide ranges of dropped nodes");
@@ -141,7 +140,7 @@ int main() {
     // A variable made after the mark: its local context entry would have to
     // stay, so compact refuses.
     const Exprs::Mark m = x.mark();
-    Idx t = x.app(x.push_local(anon, prop), a);
+    Idx t = x.app(x.push_local(prop), a);
     Exprs::Relocation moved;
     const size_t n = ex.exprs.size();
     check(!x.compact(m, {&t}, moved) && ex.exprs.size() == n, "compact keeps a new variable's terms");

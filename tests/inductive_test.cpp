@@ -34,10 +34,9 @@ int main() {
   TypeChecker tc(ex);
   Exprs& x = tc.exprs();
   Levels& lv = tc.levels();
-  const Idx anon = 0;
   const Idx prop = x.sort(Levels::zero());
   const Idx type = x.sort(lv.succ(Levels::zero()));
-  auto pi = [&](Idx t, Idx b) { return x.binder(ExprKind::Pi, anon, t, b, BinderInfo::Default); };
+  auto pi = [&](Idx t, Idx b) { return x.binder(ExprKind::Pi, t, b, BinderInfo::Default); };
 
   auto mk_name = [&](const char* s) {
     ex.strings.push_back(s);
@@ -262,7 +261,7 @@ int main() {
   // (n : Nat) → List ((fun _ => I) n): List's parameter uses the field n,
   // so there is no one type `List …` to copy.
   check(!with_field([&](Idx I) {
-          const Idx f = x.binder(ExprKind::Lam, anon, Nat, I, BinderInfo::Default);
+          const Idx f = x.binder(ExprKind::Lam, Nat, I, BinderInfo::Default);
           return pi(Nat, x.app(List, x.app(f, x.bvar(0))));
         }),
         "(n : Nat) → List ((fun _ => I) n): a nested parameter that uses a field");

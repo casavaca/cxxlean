@@ -113,7 +113,7 @@ bool TypeChecker::is_def_eq_binding(Idx t, Idx s) {
     }
     if (x_.loose_bvar_range(bt.body) > 0 || x_.loose_bvar_range(bs.body) > 0) {
       if (s_domain == kNone) s_domain = x_.instantiate_rev(bs.domain, n, xs.data());
-      xs.push_back(x_.push_local(bs.name, s_domain, kNone, bs.info));
+      xs.push_back(x_.push_local(s_domain, kNone, bs.info));
     } else {
       xs.push_back(x_.sort(Levels::zero()));  // not used
     }
@@ -169,9 +169,9 @@ bool TypeChecker::try_eta_expansion_core(Idx t, Idx s) {
   if (x_.kind(t) != ExprKind::Lam || x_.kind(s) == ExprKind::Lam) return false;
   const Idx s_type = whnf(infer(s));
   if (x_.kind(s_type) != ExprKind::Pi) return false;
-  const auto [name, domain, body, info] = x_.binder_of(s_type);
+  const auto [domain, body, info] = x_.binder_of(s_type);
   // fun (x : domain) => s x
-  return is_def_eq(t, x_.binder(ExprKind::Lam, name, domain, x_.app(s, x_.bvar(0)), info));
+  return is_def_eq(t, x_.binder(ExprKind::Lam, domain, x_.app(s, x_.bvar(0)), info));
 }
 
 // Unit eta: a structure with no fields has exactly one element, so any two

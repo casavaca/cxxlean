@@ -132,10 +132,10 @@ Idx TypeChecker::infer_app(Idx e, bool infer_only) {
 Idx TypeChecker::infer_lambda(Idx e, bool infer_only) {
   std::vector<Idx> xs;
   while (x_.kind(e) == ExprKind::Lam) {
-    const auto [name, domain, body, info] = x_.binder_of(e);
+    const auto [domain, body, info] = x_.binder_of(e);
     const Idx d = x_.instantiate_rev(domain, static_cast<uint32_t>(xs.size()), xs.data());
     if (!infer_only) ensure_sort(infer_type_core(d, false));
-    xs.push_back(x_.push_local(name, d, kNone, info));
+    xs.push_back(x_.push_local(d, kNone, info));
     e = body;
   }
   const Idx b = x_.instantiate_rev(e, static_cast<uint32_t>(xs.size()), xs.data());
@@ -147,10 +147,10 @@ Idx TypeChecker::infer_lambda(Idx e, bool infer_only) {
 Idx TypeChecker::infer_pi(Idx e, bool infer_only) {
   std::vector<Idx> xs, us;
   while (x_.kind(e) == ExprKind::Pi) {
-    const auto [name, domain, body, info] = x_.binder_of(e);
+    const auto [domain, body, info] = x_.binder_of(e);
     const Idx d = x_.instantiate_rev(domain, static_cast<uint32_t>(xs.size()), xs.data());
     us.push_back(ensure_sort(infer_type_core(d, infer_only)));
-    xs.push_back(x_.push_local(name, d, kNone, info));
+    xs.push_back(x_.push_local(d, kNone, info));
     e = body;
   }
   const Idx b = x_.instantiate_rev(e, static_cast<uint32_t>(xs.size()), xs.data());
@@ -176,7 +176,7 @@ Idx TypeChecker::infer_let(Idx e, bool infer_only) {
       if (!is_def_eq(infer_type_core(value, false), type))  // v : T
         throw KernelError("let: the value's type does not match the declared type");
     }
-    xs.push_back(x_.push_local(x_.let_name(e), type, value));
+    xs.push_back(x_.push_local(type, value));
     vs.push_back(value);
     e = x_.let_body(e);
   }

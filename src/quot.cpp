@@ -58,7 +58,6 @@
 namespace cxxlean {
 
 namespace {
-constexpr Idx kAnon = 0;  // the anonymous name, for the FVars we make
 }  // namespace
 
 // The declaration named `name` among the first `n` of the file, or nullptr.
@@ -78,15 +77,15 @@ void TypeChecker::check_eq_type(uint32_t i) {
     throw KernelError("Quot needs Eq with one universe parameter and one constructor");
   const Idx prop = x_.sort(Levels::zero());
   {
-    const Idx alpha = x_.push_local(kAnon, x_.sort(lv_.param(eq->lparams[0])));
+    const Idx alpha = x_.push_local(x_.sort(lv_.param(eq->lparams[0])));
     const Idx want = x_.mk_pi({alpha}, x_.arrow(alpha, x_.arrow(alpha, prop)));
     if (!x_.is_equal(eq->type, want, lv_)) throw KernelError("Quot needs Eq : {α : Sort u} → α → α → Prop");
   }
   const Decl* refl = find_decl(eq->ctors[0]);
   if (!refl || refl->lparams.size() != 1) throw KernelError("Quot needs Eq.refl with one universe parameter");
   const Idx u = lv_.param(refl->lparams[0]);
-  const Idx alpha = x_.push_local(kAnon, x_.sort(u));
-  const Idx a = x_.push_local(kAnon, alpha);
+  const Idx alpha = x_.push_local(x_.sort(u));
+  const Idx a = x_.push_local(alpha);
   const Idx want = x_.mk_pi({alpha, a}, x_.mk_app(x_.constant(eq->name, {u}), {alpha, a, a}));
   if (!x_.is_equal(refl->type, want, lv_)) throw KernelError("Quot needs Eq.refl : {α : Sort u} → (a : α) → a = a");
 }
@@ -118,8 +117,8 @@ void TypeChecker::check_quot(uint32_t i) {
   const Idx sort_u = x_.sort(u), prop = x_.sort(Levels::zero());
 
   // {α : Sort u} (r : α → α → Prop), and `Quot r`.
-  const Idx alpha = x_.push_local(kAnon, sort_u);
-  const Idx r = x_.push_local(kAnon, x_.arrow(alpha, x_.arrow(alpha, prop)));
+  const Idx alpha = x_.push_local(sort_u);
+  const Idx r = x_.push_local(x_.arrow(alpha, x_.arrow(alpha, prop)));
   const Idx quot_r = x_.mk_app(x_.constant(quot_name, {u}), {alpha, r});
 
   Idx want = kNone;
@@ -128,15 +127,15 @@ void TypeChecker::check_quot(uint32_t i) {
       want = x_.mk_pi({alpha, r}, sort_u);
       break;
     case QuotKind::Ctor: {  // Quot.mk : … → (a : α) → Quot r
-      const Idx a = x_.push_local(kAnon, alpha);
+      const Idx a = x_.push_local(alpha);
       want = x_.mk_pi({alpha, r, a}, quot_r);
       break;
     }
     case QuotKind::Lift: {  // Quot.lift : … {β : Sort v} (f : α → β) → (∀ a b, r a b → f a = f b) → Quot r → β
       const Idx v = lv_.param(d.lparams[1]);
-      const Idx beta = x_.push_local(kAnon, x_.sort(v));
-      const Idx f = x_.push_local(kAnon, x_.arrow(alpha, beta));
-      const Idx a = x_.push_local(kAnon, alpha), b = x_.push_local(kAnon, alpha);
+      const Idx beta = x_.push_local(x_.sort(v));
+      const Idx f = x_.push_local(x_.arrow(alpha, beta));
+      const Idx a = x_.push_local(alpha), b = x_.push_local(alpha);
       const Idx eq = x_.constant(find_visible("Eq", i)->name, {v});
       const Idx f_a_eq_f_b = x_.mk_app(eq, {beta, x_.app(f, a), x_.app(f, b)});
       const Idx sanity = x_.mk_pi({a, b}, x_.arrow(x_.mk_app(r, {a, b}), f_a_eq_f_b));
@@ -147,10 +146,10 @@ void TypeChecker::check_quot(uint32_t i) {
       const Decl* mk = find_visible("Quot.mk", i);
       if (!mk || mk->kind != DeclKind::Quot || mk->quot != QuotKind::Ctor)
         throw KernelError("Quot.ind needs the built-in Quot.mk declared before it");
-      const Idx beta = x_.push_local(kAnon, x_.arrow(quot_r, prop));
-      const Idx a = x_.push_local(kAnon, alpha);
+      const Idx beta = x_.push_local(x_.arrow(quot_r, prop));
+      const Idx a = x_.push_local(alpha);
       const Idx mk_a = x_.mk_app(x_.constant(mk->name, {u}), {alpha, r, a});
-      const Idx q = x_.push_local(kAnon, quot_r);
+      const Idx q = x_.push_local(quot_r);
       want = x_.mk_pi({alpha, r, beta}, x_.arrow(x_.mk_pi({a}, x_.app(beta, mk_a)), x_.mk_pi({q}, x_.app(beta, q))));
       break;
     }

@@ -40,7 +40,7 @@ bool same(const Export& ex, Idx a, Idx b) {
     case ExprKind::Sort: return same_level(ex, m.a, n.a);
     case ExprKind::App: return same(ex, m.a, n.a) && same(ex, m.b, n.b);
     case ExprKind::Lam:
-    case ExprKind::Pi: return same(ex, m.b, n.b) && same(ex, m.c, n.c);
+    case ExprKind::Pi: return same(ex, m.a, n.a) && same(ex, m.b, n.b);
     default: return false;
   }
 }
@@ -64,11 +64,10 @@ int main() {
   TypeChecker tc(ex);
   Exprs& x = tc.exprs();
   Levels& lv = tc.levels();
-  const Idx anon = 0;
   const Idx prop = x.sort(Levels::zero());
   const Idx type = x.sort(lv.succ(Levels::zero()));
-  auto lam = [&](Idx t, Idx b) { return x.binder(ExprKind::Lam, anon, t, b, BinderInfo::Default); };
-  auto pi = [&](Idx t, Idx b) { return x.binder(ExprKind::Pi, anon, t, b, BinderInfo::Default); };
+  auto lam = [&](Idx t, Idx b) { return x.binder(ExprKind::Lam, t, b, BinderInfo::Default); };
+  auto pi = [&](Idx t, Idx b) { return x.binder(ExprKind::Pi, t, b, BinderInfo::Default); };
 
   // Sort
   check(same(ex, tc.infer(prop), type), "Prop : Type");
@@ -79,7 +78,7 @@ int main() {
   check(same(ex, tc.infer(id_fun), pi(prop, pi(x.bvar(0), x.bvar(1)))), "type of the identity function");
 
   // App: (fun (A : Prop) (a : A) => a) P  :  P → P
-  const Idx p = x.push_local(anon, prop);
+  const Idx p = x.push_local(prop);
   check(same(ex, tc.infer(x.app(id_fun, p)), pi(p, p)), "applying it to P gives P → P");
 
   // Pi: (A : Prop) → A  :  Sort (imax 1 0)
@@ -129,7 +128,7 @@ int main() {
 
   // beta
   check(same(ex, tc.whnf(x.app(lam(prop, x.bvar(0)), p)), p), "beta: (fun A => A) P  ⇒  P");
-  const Idx h = x.push_local(anon, p);  // h : P
+  const Idx h = x.push_local(p);  // h : P
   check(same(ex, tc.whnf(x.app(x.app(id_fun, p), h)), h), "beta twice: (fun A a => a) P h  ⇒  h");
 
   // delta: def T : Type := Prop
@@ -155,12 +154,12 @@ int main() {
         "a recursor on a variable is stuck");
 
   // ensure_sort sees through T: with a : T, the Pi (_ : a) → a is a Sort.
-  const Idx a = x.push_local(anon, T);
+  const Idx a = x.push_local(T);
   check(x.kind(tc.infer(pi(a, a))) == ExprKind::Sort, "ensure_sort reduces T to Prop");
 
   // ensure_pi sees through F: def F : Type := Prop → Prop, and g : F.
   const Idx F = x.constant(add_decl("F", DeclKind::Def, {}, type, pi(prop, prop)), {});
-  const Idx g = x.push_local(anon, F);
+  const Idx g = x.push_local(F);
   check(same(ex, tc.infer(x.app(g, p)), prop), "ensure_pi reduces F to Prop → Prop, so g P : Prop");
 
   // P : Prop is not a function, even after whnf.
@@ -173,7 +172,7 @@ int main() {
   check(throws<KernelError>([&] { tc.check(bad_app); }), "check rejects id P P after infer_only took it");
 
   // --- is_def_eq -------------------------------------------------------------
-  const Idx q = x.push_local(anon, prop);  // another Q : Prop
+  const Idx q = x.push_local(prop);  // another Q : Prop
   check(tc.is_def_eq(p, p), "P ≡ P");
   check(!tc.is_def_eq(p, q), "P ≢ Q");
   check(!tc.is_def_eq(prop, type), "Prop ≢ Type");
@@ -204,7 +203,7 @@ int main() {
   check(!tc.is_def_eq(lam(prop, x.app(g, p)), g), "fun A => g P ≢ g");
 
   // proof irrelevance: h h2 : P, k : Q
-  const Idx h2 = x.push_local(anon, p), k = x.push_local(anon, q);
+  const Idx h2 = x.push_local(p), k = x.push_local(q);
   check(tc.is_def_eq(h, h2), "h ≡ h2: two proofs of P");
   check(!tc.is_def_eq(h, k), "h ≢ k: proofs of different propositions");
 
@@ -223,12 +222,12 @@ int main() {
     return std::pair{I, x.constant(c_name, {})};
   };
   const Idx U = add_structure("U", "U.mk", [](Idx I) { return I; }, 0, type).first;
-  const Idx u1 = x.push_local(anon, U), u2 = x.push_local(anon, U);
+  const Idx u1 = x.push_local(U), u2 = x.push_local(U);
   check(tc.is_def_eq(u1, u2), "u1 ≡ u2 : U, a structure without fields: unit eta");
 
   const auto [S, S_mk] = add_structure("S", "S.mk", [&](Idx I) { return pi(prop, I); }, 1, type);
   const Idx S_name = x.const_name(S);
-  const Idx s0 = x.push_local(anon, S);
+  const Idx s0 = x.push_local(S);
   check(!tc.is_def_eq(x.app(S_mk, p), x.app(S_mk, q)), "S.mk P ≢ S.mk Q");
 
   // Projections.
@@ -247,7 +246,7 @@ int main() {
   // A proposition-valued structure cannot give out data. PS : Prop with
   // PS.mk : Prop → PS has a field that is a type, not a proof.
   const auto [PS, PS_mk] = add_structure("PS", "PS.mk", [&](Idx I) { return pi(prop, I); }, 1, prop);
-  const Idx ps = x.push_local(anon, PS);
+  const Idx ps = x.push_local(PS);
   check(throws<KernelError>([&] { tc.infer(x.proj(x.const_name(PS), 0, ps)); }),
         "ps.1 for ps : PS is rejected: a proof cannot give out a type");
 
@@ -272,19 +271,19 @@ int main() {
 
   // --- let -------------------------------------------------------------------
   // let x : Prop := P; x
-  const Idx let_x = x.let(anon, prop, p, x.bvar(0));
+  const Idx let_x = x.let(prop, p, x.bvar(0));
   check(same(ex, tc.infer(let_x), prop), "(let x : Prop := P; x) : Prop");
   check(same(ex, tc.whnf(let_x), p), "let x : Prop := P; x  ⇒  P: zeta");
   check(tc.is_def_eq(let_x, p), "let x : Prop := P; x ≡ P");
   // let A : Type := Prop; (fun (a : A) => a) P. To apply the function to P,
   // the checker must see that A is Prop: the let variable unfolds to its value.
-  const Idx let_A = x.let(anon, type, prop, x.app(lam(x.bvar(0), x.bvar(0)), p));
+  const Idx let_A = x.let(type, prop, x.app(lam(x.bvar(0), x.bvar(0)), p));
   check(decl_ok("goodLet", DeclKind::Def, {}, prop, let_A), "def goodLet : Prop := let A : Type := Prop; (fun (a : A) => a) P");
   // The body's type mentions the let variable: let A : Type := Prop; fun (a : A) => a
   // has type A → A with A := Prop put back, so Prop → Prop.
-  const Idx let_fn = x.let(anon, type, prop, lam(x.bvar(0), x.bvar(0)));
+  const Idx let_fn = x.let(type, prop, lam(x.bvar(0), x.bvar(0)));
   check(tc.is_def_eq(tc.infer(let_fn), pi(prop, prop)), "(let A := Prop; fun (a : A) => a) : Prop → Prop");
-  check(decl_rejected("badLet", DeclKind::Def, {}, prop, x.let(anon, prop, prop, x.bvar(0))),
+  check(decl_rejected("badLet", DeclKind::Def, {}, prop, x.let(prop, prop, x.bvar(0))),
         "let x : Prop := Prop: Prop is not a proposition");
 
   // A declaration may only use the ones before it. Add `early := Later`,

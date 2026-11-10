@@ -244,30 +244,35 @@ class Reader {
       node.a = name_field(r, "name");
       Ref us = field(r, "us");
       if (!us.is(Kind::Array)) reject("field 'us' is not an array");
-      node.b = static_cast<Idx>(ex_.level_lists.size());
-      for (Ref u = us.first(); u; u = u.next()) ex_.level_lists.push_back(level_ref(u64(u, "us")));
-      node.c = static_cast<Idx>(ex_.level_lists.size() - node.b);
+      node.b = static_cast<Idx>(ex_.extra.size());
+      ex_.extra.push_back(0);  // the number of levels, counted below
+      for (Ref u = us.first(); u; u = u.next()) ex_.extra.push_back(level_ref(u64(u, "us")));
+      ex_.extra[node.b] = static_cast<Idx>(ex_.extra.size() - node.b - 1);
     } else if (Ref r = root.get("app")) {
       node.kind = ExprKind::App;
       node.a = expr_field(r, "fn");
       node.b = expr_field(r, "arg");
     } else if (Ref r = root.get("lam"); r || (r = root.get("forallE"))) {
       node.kind = root.get("lam") ? ExprKind::Lam : ExprKind::Pi;
-      node.a = name_field(r, "name");
-      node.b = expr_field(r, "type");
-      node.c = expr_field(r, "body");
+      name_field(r, "name");  // checked, but not kept (ExprNode)
+      node.a = expr_field(r, "type");
+      node.b = expr_field(r, "body");
       node.bi = binder_info(r);
     } else if (Ref r = root.get("letE")) {
       node.kind = ExprKind::Let;
-      node.a = name_field(r, "name");
-      node.b = expr_field(r, "type");
-      node.c = expr_field(r, "value");
-      node.d = expr_field(r, "body");
+      name_field(r, "name");  // checked, but not kept (ExprNode)
+      node.a = expr_field(r, "type");
+      const Idx value = expr_field(r, "value"), body = expr_field(r, "body");
+      node.b = static_cast<Idx>(ex_.extra.size());
+      ex_.extra.push_back(value);
+      ex_.extra.push_back(body);
     } else if (Ref r = root.get("proj")) {
       node.kind = ExprKind::Proj;
-      node.a = name_field(r, "typeName");
-      node.b = u32(field(r, "idx"), "idx");
-      node.c = expr_field(r, "struct");
+      const Idx sname = name_field(r, "typeName"), idx = u32(field(r, "idx"), "idx");
+      node.a = expr_field(r, "struct");
+      node.b = static_cast<Idx>(ex_.extra.size());
+      ex_.extra.push_back(sname);
+      ex_.extra.push_back(idx);
     } else if (Ref r = root.get("natVal")) {
       auto s = r.as_str();
       if (!s || s->empty()) reject("natVal is not a decimal string");
@@ -481,17 +486,16 @@ void Export::set_info(Idx e) {
       break;
     case ExprKind::Lam:
     case ExprKind::Pi:
-      r = std::max(range(n.b), under(range(n.c)));
-      f = fvar(n.b) || fvar(n.c);
+      r = std::max(range(n.a), under(range(n.b)));
+      f = fvar(n.a) || fvar(n.b);
       break;
-    case ExprKind::Let:
-      r = std::max({range(n.b), range(n.c), under(range(n.d))});
-      f = fvar(n.b) || fvar(n.c) || fvar(n.d);
+    case ExprKind::Let: {
+      const Idx value = extra[n.b], body = extra[n.b + 1];
+      r = std::max({range(n.a), range(value), under(range(body))});
+      f = fvar(n.a) || fvar(value) || fvar(body);
       break;
+    }
     case ExprKind::Proj:
-      r = range(n.c);
-      f = fvar(n.c);
-      break;
     case ExprKind::MData:
       r = range(n.a);
       f = fvar(n.a);

@@ -17,6 +17,7 @@
 #pragma once
 
 #include <algorithm>
+#include <initializer_list>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -30,7 +31,6 @@ namespace cxxlean {
 
 // One variable in scope: what the checker knows about an FVar.
 struct Local {
-  Idx name = kNone;   // for messages only
   Idx type = kNone;
   Idx value = kNone;  // set for `let` variables, kNone otherwise
   BinderInfo info = BinderInfo::Default;  // the binder's, for mk_pi / mk_lambda
@@ -137,38 +137,36 @@ class Exprs {
   Idx fvar_id(Idx e) const { return ex_.exprs[e].a; }  // index into the local context
   Idx sort_level(Idx e) const { return ex_.exprs[e].a; }
   Idx const_name(Idx e) const { return ex_.exprs[e].a; }
-  uint32_t const_num_levels(Idx e) const { return ex_.exprs[e].c; }
+  uint32_t const_num_levels(Idx e) const { return ex_.extra[ex_.exprs[e].b]; }
   Idx app_fn(Idx e) const { return ex_.exprs[e].a; }
   Idx app_arg(Idx e) const { return ex_.exprs[e].b; }
-  Idx binding_name(Idx e) const { return ex_.exprs[e].a; }
-  Idx binding_domain(Idx e) const { return ex_.exprs[e].b; }
-  Idx binding_body(Idx e) const { return ex_.exprs[e].c; }
+  Idx binding_domain(Idx e) const { return ex_.exprs[e].a; }
+  Idx binding_body(Idx e) const { return ex_.exprs[e].b; }
   BinderInfo binding_info(Idx e) const { return ex_.exprs[e].bi; }
   Idx mdata_expr(Idx e) const { return ex_.exprs[e].a; }
   // `let x : type := value; body`, with x as bvar 0 in body.
-  Idx let_name(Idx e) const { return ex_.exprs[e].a; }
-  Idx let_type(Idx e) const { return ex_.exprs[e].b; }
-  Idx let_value(Idx e) const { return ex_.exprs[e].c; }
-  Idx let_body(Idx e) const { return ex_.exprs[e].d; }
+  Idx let_type(Idx e) const { return ex_.exprs[e].a; }
+  Idx let_value(Idx e) const { return ex_.extra[ex_.exprs[e].b]; }
+  Idx let_body(Idx e) const { return ex_.extra[ex_.exprs[e].b + 1]; }
   // `p.1` of a structure S is Proj with sname = S, idx = 0, expr = p.
-  Idx proj_sname(Idx e) const { return ex_.exprs[e].a; }
-  uint32_t proj_idx(Idx e) const { return ex_.exprs[e].b; }
-  Idx proj_expr(Idx e) const { return ex_.exprs[e].c; }
+  Idx proj_sname(Idx e) const { return ex_.extra[ex_.exprs[e].b]; }
+  uint32_t proj_idx(Idx e) const { return ex_.extra[ex_.exprs[e].b + 1]; }
+  Idx proj_expr(Idx e) const { return ex_.exprs[e].a; }
   // The digits of a NatLit, or the text of a StrLit.
   const std::string& lit_value(Idx e) const {
     const ExprNode& n = ex_.exprs[e];
     return n.kind == ExprKind::NatLit ? ex_.nat_lits[n.a] : ex_.strings[n.a];
   }
 
-  // All fields of a Lam or Pi at once:
-  //   const auto [name, domain, body, info] = x.binder_of(e);
+  // All fields of a Lam or Pi at once (its name is not kept, see ExprNode):
+  //   const auto [domain, body, info] = x.binder_of(e);
   struct Binder {
-    Idx name, domain, body;
+    Idx domain, body;
     BinderInfo info;
   };
   Binder binder_of(Idx e) const {
     const ExprNode& n = ex_.exprs[e];
-    return {n.a, n.b, n.c, n.bi};
+    return {n.a, n.b, n.bi};
   }
 
   // `f a b c` is a spine of binary App nodes, `((f a) b) c`. These give the
@@ -180,8 +178,8 @@ class Exprs {
   std::vector<Idx> get_app_args(Idx e) const;
   // The universe arguments of a Const node: `[0, 1]` for `Prod.{0, 1}`.
   std::vector<Idx> const_levels(Idx e) const {
-    const ExprNode& n = ex_.exprs[e];
-    return {ex_.level_lists.begin() + n.b, ex_.level_lists.begin() + n.b + n.c};
+    const Idx b = ex_.exprs[e].b;
+    return {ex_.extra.begin() + b + 1, ex_.extra.begin() + b + 1 + ex_.extra[b]};
   }
 
   // --- making nodes --------------------------------------------------------
@@ -190,14 +188,14 @@ class Exprs {
   Idx sort(Idx level);
   Idx constant(Idx name, const std::vector<Idx>& levels);
   Idx app(Idx f, Idx arg);
-  Idx binder(ExprKind kind, Idx name, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
+  Idx binder(ExprKind kind, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
   Idx proj(Idx sname, uint32_t idx, Idx e);
-  Idx let(Idx name, Idx type, Idx value, Idx body);
+  Idx let(Idx type, Idx value, Idx body);
   Idx nat_lit(const std::string& digits);  // a Nat literal, in decimal
 
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.
-  Idx push_local(Idx name, Idx type, Idx value = kNone, BinderInfo info = BinderInfo::Default);
+  Idx push_local(Idx type, Idx value = kNone, BinderInfo info = BinderInfo::Default);
   const Local& local(Idx fvar_node) const { return locals_[fvar_id(fvar_node)]; }
 
   // --- variables -----------------------------------------------------------
@@ -237,7 +235,7 @@ class Exprs {
   Idx mk_pi(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Pi, vars, body); }
   Idx mk_lambda(const std::vector<Idx>& vars, Idx body) { return mk_binding(ExprKind::Lam, vars, body); }
   // A → B, B not depending on the argument.
-  Idx arrow(Idx a, Idx b) { return binder(ExprKind::Pi, 0, a, b, BinderInfo::Default); }
+  Idx arrow(Idx a, Idx b) { return binder(ExprKind::Pi, a, b, BinderInfo::Default); }
 
   // The same term, node by node, up to the names and brackets of binders
   // (the official expr_eq_fn). Used to compare what the export declares with
@@ -256,10 +254,10 @@ class Exprs {
   // after such a mark (TypeChecker::check_decl, after each declaration).
   // truncate leaves the levels to Levels::truncate.
   struct Mark {
-    size_t exprs, levels, level_lists, nat_lits, locals;
+    size_t exprs, levels, extra, nat_lits, locals;
   };
   Mark mark() const {
-    return {ex_.exprs.size(), ex_.levels.size(), ex_.level_lists.size(), ex_.nat_lits.size(), locals_.size()};
+    return {ex_.exprs.size(), ex_.levels.size(), ex_.extra.size(), ex_.nat_lits.size(), locals_.size()};
   }
   void truncate(const Mark& m);
   // Poisoned build: how many dead nodes truncate keeps (see truncate).
@@ -330,6 +328,11 @@ class Exprs {
   size_t high_water_ = 0;
 
   Idx push(const ExprNode& n);
+  // A node with fields in Export::extra: they go there first, at n.b, and
+  // come off again when an earlier node has the same content.
+  Idx push_with_extra(ExprNode n, std::initializer_list<Idx> fields);
+  // The nodes among a node's fields (Exprs::compact).
+  int children(const ExprNode& n, Idx out[3]) const;
   void drop_wide_ranges(size_t from);
   uint64_t node_hash(const ExprNode& n) const;
   bool same_node(const ExprNode& n, Idx other) const;
