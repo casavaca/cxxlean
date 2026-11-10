@@ -68,9 +68,10 @@ fp(Nat.div) = SHA-256( name, type, value,
 
 A forged `Nat.div.go` changes the fingerprint of `Nat.div` too. Names are
 hashed, or else `Bool.true` and `Bool.false` could be swapped; a theorem's
-proof is not, since it never computes. The fingerprints of Lean 4.34.1 and
-4.35.0-rc4 are in `src/nat_fingerprints.inc`. A function that does not
-match is simply unfolded, slowly, as before.
+proof is not, since it never computes. The fingerprints of Lean 4.34.1,
+4.35.0-rc4 and 4.35.0 are in `src/nat_fingerprints.inc` (4.35.0's are those
+of rc4). A function that does not match is simply unfolded, slowly, as
+before.
 
 ## 4. Hash-consing
 
