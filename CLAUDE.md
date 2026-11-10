@@ -52,7 +52,7 @@ See [docs/testing.md](docs/testing.md).
 - With each change, update what it affects: README.md (what it checks,
   limits), docs/testing.md, and docs/design.md when the change is a
   design choice (the problem, the options, the choice and why).
-- For an important change, add a line to docs/changelog.md once it is
-  committed: "In `abc1234` we added / learned / decided ...". A commit
-  cannot name its own sha, so the line goes into a later commit.
+- For an important change, add a line to docs/changelog.md, with a rough
+  date: "November 2026: we added / learned / decided ...".
+- Keep the history linear: bring branches in by rebasing onto `main`.
 - Exports and reference sources live in `data/` (not checked in).

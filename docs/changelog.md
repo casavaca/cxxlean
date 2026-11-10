@@ -1,6 +1,6 @@
 # Changelog
 
-## Where it stands (10 November 2026, `dd8659e`)
+## Where it stands (10 November 2026)
 
 * It checks lean4export files (format 3.1.x) by the rules of Lean 4.35's
   kernel: inductive types with their recursors, nested and mutual ones,
@@ -21,7 +21,8 @@ How it got here, and why: [design.md](design.md).
 
 ## Changes
 
-Newest first, one line each: "In `abc1234` we added / learned /
-decided ...". The commit message has the details.
+In the order they happened, one line each, with a rough date:
+"November 2026: we added / learned / decided ...". The commit messages
+have the details.
 
 None yet.
