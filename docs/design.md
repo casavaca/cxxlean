@@ -395,3 +395,12 @@ the two above and `eta-struct-major-and`, all now accepted.
   walk does not probe a large table: 5% more cycles, from growing it again.
 * Not looking up a bound variable in instantiate's memo, as it is quicker
   to work out again: 1% fewer instructions, no fewer cycles.
+* Keeping the types of closed export terms from one declaration to the
+  next. A term many declarations use has one export id, and its type does
+  not depend on which declaration asks; but its type is made in the
+  declaration, and dropped with it. A side table kept each type in an
+  entry of its own, with export ids and positions in the entry, and
+  rebuilt it on a hit. 83% of lookups hit, yet Init gained 4% of its
+  cycles for 22% more memory, and cslib 0.4% for 234 MB more: most of
+  what was looked up was cheap to infer again. (A first count had put the
+  repeated work at 16%, but its own bookkeeping was inside what it timed.)
