@@ -6,7 +6,7 @@ a type, does the term have that type? Tactics, notation and the elaborator
 only build terms; if they have bugs, the kernel still says no. What
 follows builds one such kernel, cxxlean, in the order it was written: from
 how to write down a variable, to a checker that gives the right answers,
-though slowly and using a lot of memory. [changelog.md](changelog.md)
+though slowly and using a lot of memory. [design.md](design.md)
 picks up from there: what was changed to make it fast and small, and why.
 
 Each part starts from a small example, worked by hand the way the kernel
@@ -1779,7 +1779,7 @@ whnf     Nat.succ 4 is 5
 That is enough to be right. It is not enough to be fast: computed this
 way, `2^64 % 7` unfolds `Nat.pow` and `Nat.mod` layer by layer, and never
 finishes. The official kernel computes Nat arithmetic on literals with
-GMP; the changelog explains how cxxlean does that safely.
+GMP; design.md explains how cxxlean does that safely.
 
 The rules mean something only if `Nat` is the type above. So before using
 a literal, the kernel checks that `Nat`, `Nat.zero` and `Nat.succ` have
@@ -1864,4 +1864,4 @@ at the end of the table, including every instantiated body and every step
 of every whnf, and the table only grows: nothing is ever deleted. On
 Lean's `Init` library that is 7.4 GB.
 
-[changelog.md](changelog.md) takes it from here.
+[design.md](design.md) takes it from here.

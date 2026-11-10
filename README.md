@@ -9,7 +9,8 @@ through it with the official kernel's source and small examples until I
 understood it. The reasoning behind each step is in its commit message.
 
 How the kernel works, from the simplest version up: [docs/tutorial.md](docs/tutorial.md).
-How it got fast and small: [docs/changelog.md](docs/changelog.md).
+How it got fast and small, and why it is built as it is: [docs/design.md](docs/design.md).
+What changed since: [docs/changelog.md](docs/changelog.md).
 How it is tested: [docs/testing.md](docs/testing.md).
 
 ## What it checks

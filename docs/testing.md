@@ -31,7 +31,7 @@ because algorithmic and declarative def eq differ there (30 of them).
 Built with `lka.py build-test`, they all get an answer at once, with no
 crash. Two of them, `eta-struct-major-no-whnf` and
 `eta-struct-major-and-no-whnf`, ran until the time limit before structure
-eta came first in iota (changelog §16), as they do on the official kernel
+eta came first in iota (design.md §16), as they do on the official kernel
 of Lean 4.35.
 
 ## Real libraries

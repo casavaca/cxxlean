@@ -50,5 +50,9 @@ See [docs/testing.md](docs/testing.md).
 - One change per commit. The message says why: the problem, what was
   measured, the idea, the result.
 - With each change, update what it affects: README.md (what it checks,
-  limits), docs/changelog.md, docs/testing.md.
+  limits), docs/testing.md, and docs/design.md when the change is a
+  design choice (the problem, the options, the choice and why).
+- For an important change, add a line to docs/changelog.md once it is
+  committed: "In `abc1234` we added / learned / decided ...". A commit
+  cannot name its own sha, so the line goes into a later commit.
 - Exports and reference sources live in `data/` (not checked in).
