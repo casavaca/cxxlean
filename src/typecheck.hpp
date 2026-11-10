@@ -218,7 +218,7 @@ class TypeChecker {
   Idx to_cnstr_when_K(const Decl& rec, Idx induct, Idx e);
   Idx major_induct(const Decl& rec);
   std::unordered_map<Idx, Idx> major_induct_;  // per recursor name; only names, so never reclaimed
-  Idx to_cnstr_when_structure(Idx induct, Idx e);
+  Idx to_cnstr_when_structure(const Decl& rec, Idx induct, Idx e);
   const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
   Idx instantiate_value_lparams(const Decl& d, Idx c);

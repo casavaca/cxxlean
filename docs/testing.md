@@ -8,7 +8,7 @@ and accepts what is right. Here is the evidence, and how to reproduce it.
 `ctest --test-dir build` runs one test program per part of the kernel:
 expressions (instantiate, abstract, compaction), type inference and def
 eq, universe levels, inductive types, recursors, Quot, literals, nested
-inductives, and the eager mode of `decide`. The inductive tests are
+inductives, the eager mode of `decide`, and structure eta in iota. The inductive tests are
 written in Lean (`tests/lean/*.lean`, exported by `tests/lean/export.sh`):
 cxxlean must generate, for `Nat`, `List`, `Vec`, `Eq`, mutual and nested
 types, exactly Lean's own recursors, and each test also breaks the export
@@ -28,11 +28,11 @@ limit per test.
 
 The package leaves out the corner cases on which either answer counts,
 because algorithmic and declarative def eq differ there (30 of them).
-Built with `lka.py build-test`, they run without a crash: cxxlean answers
-28 at once. On the other two it runs until the time limit, as the official
-kernel does, in a constant 8 MB (`eta-struct-major-no-whnf` and
-`eta-struct-major-and-no-whnf`: the major premise of a recursor has no
-whnf, and both kernels compute it before trying structure eta).
+Built with `lka.py build-test`, they all get an answer at once, with no
+crash. Two of them, `eta-struct-major-no-whnf` and
+`eta-struct-major-and-no-whnf`, ran until the time limit before structure
+eta came first in iota (changelog §16), as they do on the official kernel
+of Lean 4.35.
 
 ## Real libraries
 

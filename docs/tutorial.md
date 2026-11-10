@@ -1522,7 +1522,8 @@ Nat.rec  M    0 s   2      (extra arguments)
 
 `inductive_reduce_rec` (`src/whnf.cpp`) splits the arguments like this
 (parameters first, and indices just before the major premise), puts the
-major premise in whnf, and if it is a constructor, applies that
+major premise in whnf (a structure is taken apart by eta instead, below),
+and if it is a constructor, applies that
 constructor's rule to the parameters, motives and minors, then to the
 constructor's fields, then to any extra arguments. Indices are dropped:
 the constructor fixes them. whnf_core does the betas.
@@ -1532,7 +1533,11 @@ the constructor fixes them. whnf_core does the betas.
 Idx TypeChecker::inductive_reduce_rec(Idx e) {
   const Decl* rec = /* the recursor at e's head */;
   auto args = x_.get_app_args(e);
-  Idx major = whnf(args[major_idx]);
+  Idx major = args[major_idx];
+  if (/* major's type is a structure */)
+    major = /* S.mk major.1 … major.n */;  // eta, below
+  else
+    major = whnf(major);
   const RecRule* rule = /* rec's rule for major's constructor */;
   if (!rule) return kNone;                    // stuck
   Idx r = instantiate_lparams(rule->rhs, ...);
@@ -1543,8 +1548,22 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
 }
 ```
 
-If the major premise is not a constructor (a variable, say), the recursor
-is stuck, and so is whnf. Two rules can still turn it into a constructor:
+### When the major premise is not a constructor
+
+To pick a rule, iota must know which constructor the major premise is.
+It can be one of three things:
+
+```
+Nat.rec M z s (succ k)  a constructor:
+                        take its rule
+Nat.rec M z s (pred 3)  computes to one:
+                        whnf gives succ 1
+Nat.rec M z s n         a variable:
+                        stuck
+```
+
+Stuck is right for `n`: it may be zero or a successor. Two rules can still
+turn a major premise into a constructor without computing it:
 
 **K** (§11). For `Eq`, a proof `h : 1 = 1` can only be `Eq.refl 1`, so
 iota may use that in place of `h`:
@@ -1553,15 +1572,69 @@ iota may use that in place of `h`:
 example (h : 1 = 1) : @Eq.rec Nat 1 (fun _ _ => Nat) 5 1 h = 5 := rfl
 ```
 
-**Structure eta.** A value `p` of a structure type is the constructor
-applied to its fields, so iota may use `⟨p.1, p.2⟩` in place of `p`:
+**Structure eta.** A structure has one constructor, so a value `p` of a
+structure type can only be that constructor applied to its fields: iota
+may use `⟨p.1, p.2⟩` in place of `p`. (Nat has two constructors, and a
+variable `n` could be either.)
 
 ```lean
 example (p : Nat × Nat) :
     Prod.rec (motive := fun _ => Nat) (fun a _ => a) p = p.1 := rfl
 ```
 
-(Not for propositions: a proof must not hand out its fields, §11.)
+### Eta before computing
+
+A proof need not have a whnf. With `propext`, a proof can be built (from
+Coquand's paradox) whose computation never ends; `tests/lean/EtaMajor.lean`
+has one, `loopAcc`. Nobody computes proofs, except the kernel when a
+recursor takes one apart:
+
+```lean
+noncomputable def loopPair : Nat × Nat :=
+  Acc.rec (motive := fun _ _ => Nat × Nat)
+    (fun _ _ _ => (0, 0)) loopAcc
+
+noncomputable def prodConst (p : Nat × Nat) :=
+  Prod.rec (motive := fun _ => Nat)
+    (fun _ _ => 1) p
+
+-- the theorem: prodConst loopPair = 1
+```
+
+Computing `loopPair` first means computing its `Acc.rec`, which means
+computing `loopAcc`, forever. Eta needs none of it:
+
+```
+Prod.rec M g loopPair
+  eta: loopPair is a pair
+Prod.rec M g (Prod.mk loopPair.1 loopPair.2)
+  iota:
+g loopPair.1 loopPair.2
+  beta (g is fun _ _ => 1):
+1
+```
+
+So when the major premise's type is a structure, iota uses eta at once
+and does not compute the major premise. The answer is the same either
+way, as eta is a rule of the theory (§8); what changes is whether the
+kernel finds it.
+
+*You might ask: why not leave every proof uncomputed?* The official
+kernel is moving that way (lean4#15371): a major premise that is a proof
+is not computed. But a proof that does compute to `Acc.intro` would then
+leave `Acc.rec` stuck, and a true equation unproved. cxxlean still
+computes proofs; it skips the computation only where eta makes it
+unneeded.
+
+**Propositions.** Structure eta applies to a proposition too, when its
+recursor eliminates into any Sort (large elimination, §11), as `And`'s
+does. `And.rec (fun _ _ => 1) h` is the number 1 for every proof `h` of
+`True ∧ True`, and only eta sees that when `h` is a variable. Its fields
+are proofs, so handing them out takes no data out of a proof. A
+proposition that eliminates only into Prop is left alone: what its
+recursor makes is a proof, and nothing needs it computed. Such a
+recursor has no universe parameter of its own, which is how the kernel
+tells.
 
 ## 13. Quotients
 

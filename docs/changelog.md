@@ -5,7 +5,8 @@ slowly, in a lot of memory, and never finishes some proofs. This is what
 was changed after that, in the order it was done, and why. Each change was
 measured against the one before, on one core; the numbers are from the
 commit that made it. "Init" is Lean's `Init` library; "the arena" is the
-[Lean Kernel Arena](https://arena.lean-lang.org/)'s 207 tests. Where a
+[Lean Kernel Arena](https://arena.lean-lang.org/)'s 207 tests (208 from
+10 November 2026). Where a
 decision was mine, it says so.
 
 One choice was there from the start: the export is read in 4 MiB chunks,
@@ -357,6 +358,25 @@ In cycles, Mathlib's gain is 8% (3482 → 3205 billion); the rest of the
 wall-clock gap is the machine. reachability and con-leche, which spend
 their time computing rather than unfolding polymorphic definitions, did
 not change.
+
+## 16. Structure eta before computing
+
+iota needs the major premise as a constructor, so it computed it first,
+and tried structure eta only when that gave none. But a proof need not
+have a whnf. Two of the arena's corner cases take apart a pair and a
+proof of `True ∧ True` whose computation goes through a proof built from
+Coquand's paradox, and never ends; checking them never ended either, as
+on the official kernel. When the major premise's type is a structure,
+eta now comes first, and the major premise is not computed. And eta now
+applies to propositions whose recursor eliminates into any Sort, such as
+`And` (the official kernel's lean4#15371).
+
+The official kernel goes further: it never computes a major premise that
+is a proof. Claude proposed not to follow it, and I agreed: a proof that
+computes to `Acc.intro` would then leave `Acc.rec` stuck, and a true
+equation unproved. `tests/eta_test.cpp` has the three cases; on the old
+order it runs into its 30 s limit. Of the 30 corner cases, three change:
+the two above and `eta-struct-major-and`, all now accepted.
 
 ## Tried, or considered, and not kept
 

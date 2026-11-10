@@ -195,13 +195,18 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   const Idx induct = major_induct(*rec);
   Idx major = args[major_idx];
   if (rec->k) major = to_cnstr_when_K(*rec, induct, major);
-  major = whnf(major);
-  if (x_.kind(major) == ExprKind::NatLit)
-    major = nat_lit_to_constructor(major);  // 5 is succ 4
-  else if (x_.kind(major) == ExprKind::StrLit)
-    major = whnf(string_lit_to_constructor(major));
-  else
-    major = to_cnstr_when_structure(induct, major);
+  // A structure's value is its constructor applied to its fields (eta), so
+  // there is no need to compute it first; and computing it may never end,
+  // as a proof need not have a whnf. Other values are computed.
+  if (const Idx eta = to_cnstr_when_structure(*rec, induct, major); eta != major) {
+    major = eta;
+  } else {
+    major = whnf(major);
+    if (x_.kind(major) == ExprKind::NatLit)
+      major = nat_lit_to_constructor(major);  // 5 is succ 4
+    else if (x_.kind(major) == ExprKind::StrLit)
+      major = whnf(string_lit_to_constructor(major));
+  }
 
   // The rule for the major premise's constructor.
   const Idx c = x_.get_app_fn(major);
@@ -258,11 +263,19 @@ Idx TypeChecker::to_cnstr_when_K(const Decl& rec, Idx induct, Idx e) {
 
 // Structure eta for iota. A major premise `p` of a structure type, such as
 // p : α × β, is `Prod.mk p.1 p.2`: return that, so the recursor can take
-// it apart. Not for propositions: a proof must not hand out its fields, the
-// reason of large elimination (inductive.cpp, section 7).
-Idx TypeChecker::to_cnstr_when_structure(Idx induct, Idx e) {
+// it apart. Also for a proposition whose recursor eliminates into any Sort
+// (large elimination, inductive.cpp, section 7), such as And: its fields
+// are proofs, and `And.rec (fun _ _ => 1) h` is a number, which only eta
+// can compute when h is a variable. A proposition that eliminates only into
+// Prop gets nothing from it, so it is left alone, as the official kernel
+// does. Such a recursor has no universe parameter of its own; the block's
+// first type tells how many the types have (the type of a nested
+// recursor's major premise, List for Tree.rec_1, may have as many).
+Idx TypeChecker::to_cnstr_when_structure(const Decl& rec, Idx induct, Idx e) {
   const Decl* ind = find_decl(induct);
-  if (!ind || !is_non_rec_structure(*ind)) return e;
+  if (!ind || !is_non_rec_structure(*ind) || rec.block >= ex_.blocks.size()) return e;
+  const Decl& first = ex_.decls[ex_.blocks[rec.block].types[0]];
+  if (rec.lparams.size() == first.lparams.size()) return e;  // only into Prop
   const Idx head = x_.get_app_fn(e);
   if (x_.kind(head) == ExprKind::Const) {
     const Decl* d = find_decl(x_.const_name(head));
@@ -271,7 +284,6 @@ Idx TypeChecker::to_cnstr_when_structure(Idx induct, Idx e) {
   const Idx type = whnf(infer(e));
   const Idx I = x_.get_app_fn(type);
   if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != induct) return e;
-  if (is_prop(type)) return e;
   // expand_eta_struct: S.mk params e.1 … e.n
   const Decl* mk = find_decl(ind->ctors[0]);
   const AppArgs targs = x_.get_app_args(type);

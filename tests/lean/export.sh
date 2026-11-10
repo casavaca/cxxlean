@@ -18,4 +18,6 @@ $T/bin/lean -o Nested.olean Nested.lean
 $T/bin/leanexport Nested -- Tree T U Rose P Value size_three size_one > nested.ndjson
 $T/bin/lean -o Eager.olean Eager.lean
 $T/bin/leanexport Eager -- under_let closed > eager.ndjson
-rm Recursors.olean Quot.olean Literals.olean Nested.olean Eager.olean
+$T/bin/lean -o EtaMajor.olean EtaMajor.lean
+$T/bin/leanexport EtaMajor -- prodMajorNoWhnf andMajorEta andMajorNoWhnf > eta_major.ndjson
+rm Recursors.olean Quot.olean Literals.olean Nested.olean Eager.olean EtaMajor.olean
