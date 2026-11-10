@@ -174,7 +174,7 @@ Idx TypeChecker::quot_reduce_rec(Idx e) {
   else if (d->quot == QuotKind::Ind) mk_pos = 4;
   else return kNone;
   const size_t arg_pos = 3;
-  const std::vector<Idx> args = x_.get_app_args(e);
+  const AppArgs args = x_.get_app_args(e);
   if (args.size() <= mk_pos) return kNone;
 
   const Idx mk = whnf(args[mk_pos]);

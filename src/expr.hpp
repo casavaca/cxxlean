@@ -144,6 +144,34 @@ class IdxMap {
   std::unordered_map<uint64_t, Idx> ref_;  // the test build's reference
 };
 
+class Exprs;
+
+// The arguments of `f a₁ … aₙ`, in order (Exprs::get_app_args). Up to 16 sit
+// inside the object, on the caller's stack, so the common case allocates
+// nothing; more go to the heap. whnf, def eq and infer ask for the
+// arguments of a term millions of times, and a std::vector each time was
+// about 5% of Init's time. Not copyable: p_ may point into the object
+// itself. Returned by value all the same, as C++17 builds a returned
+// temporary in its final place.
+class AppArgs {
+ public:
+  AppArgs(const Exprs& x, Idx e);
+  AppArgs(const AppArgs&) = delete;
+  AppArgs& operator=(const AppArgs&) = delete;
+  size_t size() const { return n_; }
+  Idx operator[](size_t i) const { return p_[i]; }
+  const Idx* data() const { return p_; }
+  const Idx* begin() const { return p_; }
+  const Idx* end() const { return p_ + n_; }
+
+ private:
+  static constexpr size_t kInline = 16;
+  Idx inline_[kInline];
+  std::vector<Idx> heap_;
+  Idx* p_;
+  size_t n_ = 0;
+};
+
 // Thrown by Exprs when a declaration makes more terms than it may (see
 // Exprs::set_limit); the checker declines the declaration.
 struct TooManyTerms : std::runtime_error {
@@ -205,7 +233,7 @@ class Exprs {
     while (kind(e) == ExprKind::App) e = app_fn(e);
     return e;
   }
-  std::vector<Idx> get_app_args(Idx e) const;
+  AppArgs get_app_args(Idx e) const { return AppArgs(*this, e); }
   // The universe arguments of a Const node: `[0, 1]` for `Prod.{0, 1}`.
   std::vector<Idx> const_levels(Idx e) const {
     const Idx b = ex_.exprs[e].b;
@@ -395,5 +423,16 @@ class Exprs {
   Mark poison_floor_{SIZE_MAX, 0, 0, 0, 0};
   std::vector<uint32_t> struct_hash_;   // 0 = not computed yet
 };
+
+inline AppArgs::AppArgs(const Exprs& x, Idx e) {
+  for (Idx f = e; x.kind(f) == ExprKind::App; f = x.app_fn(f)) ++n_;
+  if (n_ <= kInline) {
+    p_ = inline_;
+  } else {
+    heap_.resize(n_);
+    p_ = heap_.data();
+  }
+  for (size_t i = n_; i-- > 0; e = x.app_fn(e)) p_[i] = x.app_arg(e);  // from the last one back
+}
 
 }  // namespace cxxlean

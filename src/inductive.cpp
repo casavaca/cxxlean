@@ -465,7 +465,7 @@ class AddInductive {
     if (!seen.insert((uint64_t{e} << 32) | offset).second) return;
     const Idx fn = x_.get_app_fn(e);
     if (x_.kind(fn) == ExprKind::Const && is_real_name(x_.const_name(fn))) {
-      const std::vector<Idx> args = x_.get_app_args(e);
+      const AppArgs args = x_.get_app_args(e);
       if (args.size() == nparams_) {  // exactly the parameters: check them, and stop
         bool ok = offset >= nparams_;
         const std::vector<Idx> ls = x_.const_levels(fn);
@@ -531,7 +531,7 @@ class AddInductive {
     if (x_.kind(e) == ExprKind::App) {
       const Idx fn = x_.get_app_fn(e);
       const Decl* I = x_.kind(fn) == ExprKind::Const ? tc_.find_decl(x_.const_name(fn)) : nullptr;
-      const std::vector<Idx> args = x_.get_app_args(e);
+      const AppArgs args = x_.get_app_args(e);
       if (I && I->kind == DeclKind::Induct && !is_real_name(I->name) && I->num_params <= args.size()) {
         const std::vector<Idx> ds(args.begin(), args.begin() + I->num_params);
         bool nested = false;
@@ -722,7 +722,7 @@ class AddInductive {
     if (ls.size() != m.levels.size()) return false;
     for (size_t j = 0; j < ls.size(); ++j)
       if (!lv_.same(ls[j], m.levels[j])) return false;
-    const std::vector<Idx> args = x_.get_app_args(t);
+    const AppArgs args = x_.get_app_args(t);
     if (args.size() != m.args.size() + m.nindices) return false;
     for (size_t j = 0; j < m.args.size(); ++j) {
       if (!m.aux) {
@@ -804,7 +804,7 @@ class AddInductive {
       if (i >= nparams_ && !lv_.normalizes_to_zero(tc_.ensure_sort(tc_.infer(domain)))) to_check.push_back(var);
       type = x_.instantiate(body, var);
     }
-    const std::vector<Idx> args = x_.get_app_args(type);
+    const AppArgs args = x_.get_app_args(type);
     for (Idx v : to_check) {
       bool found = false;
       for (Idx a : args) found = found || (x_.kind(a) == ExprKind::FVar && x_.fvar_id(a) == x_.fvar_id(v));
@@ -991,7 +991,7 @@ class AddInductive {
 
   // The arguments of `I params idx` after the parameters, for member t.
   std::vector<Idx> indices_of(Idx e, size_t t) const {
-    const std::vector<Idx> args = x_.get_app_args(e);
+    const AppArgs args = x_.get_app_args(e);
     return {args.begin() + members_[t].args.size(), args.end()};
   }
 
@@ -1010,7 +1010,7 @@ class AddInductive {
     for (;;) {
       const Idx fn = x_.get_app_fn(e);
       if (x_.kind(fn) != ExprKind::Const) return e;
-      const std::vector<Idx> args = x_.get_app_args(e);
+      const AppArgs args = x_.get_app_args(e);
       const std::string name = ex_.name_to_string(x_.const_name(fn));
       if ((name == "outParam" || name == "semiOutParam") && args.size() == 1)
         e = args[0];

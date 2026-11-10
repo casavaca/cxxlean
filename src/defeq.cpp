@@ -146,7 +146,7 @@ bool TypeChecker::is_def_eq_args(Idx t, Idx s) {
 // Congruence: `f a b ≡ g c d` when f ≡ g, a ≡ c and b ≡ d.
 bool TypeChecker::is_def_eq_app(Idx t, Idx s) {
   if (x_.kind(t) != ExprKind::App || x_.kind(s) != ExprKind::App) return false;
-  const std::vector<Idx> ts = x_.get_app_args(t), ss = x_.get_app_args(s);
+  const AppArgs ts = x_.get_app_args(t), ss = x_.get_app_args(s);
   if (ts.size() != ss.size() || !is_def_eq(x_.get_app_fn(t), x_.get_app_fn(s))) return false;
   for (size_t i = 0; i < ts.size(); ++i)
     if (!is_def_eq(ts[i], ss[i])) return false;
@@ -196,7 +196,7 @@ bool TypeChecker::try_eta_struct_core(Idx t, Idx s) {
   if (x_.kind(f) != ExprKind::Const) return false;
   const Decl* mk = find_decl(x_.const_name(f));
   if (!mk || mk->kind != DeclKind::Ctor) return false;
-  const std::vector<Idx> args = x_.get_app_args(s);
+  const AppArgs args = x_.get_app_args(s);
   if (args.size() != mk->num_params + mk->num_fields) return false;
   const Decl* S = find_decl(mk->induct);
   if (!S || !is_non_rec_structure(*S)) return false;

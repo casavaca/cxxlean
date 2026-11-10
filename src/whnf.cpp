@@ -55,7 +55,13 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
       // may only appear then.
       const Idx f0 = x_.get_app_fn(e);
       const Idx f = whnf_core(f0, cheap_proj);
-      const std::vector<Idx> args = x_.get_app_args(e);
+      if (f == f0 && x_.kind(f) != ExprKind::Lam) {
+        // The head does not move: a recursor may still compute. (Not
+        // stored, as in the official kernel.)
+        const Idx red = reduce_recursor(e);
+        return red == kNone ? e : whnf_core(red, cheap_proj);
+      }
+      const AppArgs args = x_.get_app_args(e);
       if (x_.kind(f) == ExprKind::Lam) {
         // beta, as many arguments as there are lambdas, all in one
         // instantiate. Each argument is closed, as `instantiate` requires.
@@ -65,11 +71,6 @@ Idx TypeChecker::whnf_core(Idx e, bool cheap_proj) {
         b = x_.instantiate_rev(b, m, args.data());
         for (size_t i = m; i < args.size(); ++i) b = x_.app(b, args[i]);
         r = whnf_core(b, cheap_proj);
-      } else if (f == f0) {
-        // The head does not move: a recursor may still compute. (Not
-        // stored, as in the official kernel.)
-        const Idx red = reduce_recursor(e);
-        return red == kNone ? e : whnf_core(red, cheap_proj);
       } else {
         Idx b = f;
         for (Idx a : args) b = x_.app(b, a);
@@ -106,7 +107,7 @@ Idx TypeChecker::reduce_proj_core(Idx c, Idx sname, uint32_t idx) {
   // A constructor of another type can only come from an ill-typed term,
   // which infer_proj rejects; do not project it.
   if (!ctor || ctor->kind != DeclKind::Ctor || ctor->induct != sname) return kNone;
-  const std::vector<Idx> args = x_.get_app_args(c);
+  const AppArgs args = x_.get_app_args(c);
   return ctor->num_params + idx < args.size() ? args[ctor->num_params + idx] : kNone;
 }
 
@@ -186,7 +187,7 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   if (x_.kind(fn) != ExprKind::Const) return kNone;
   const Decl* rec = find_decl(x_.const_name(fn));
   if (!rec || rec->kind != DeclKind::Rec) return kNone;
-  const std::vector<Idx> args = x_.get_app_args(e);
+  const AppArgs args = x_.get_app_args(e);
   const size_t nstart = rec->num_params + rec->num_motives + rec->num_minors;
   const size_t major_idx = nstart + rec->num_indices;
   if (major_idx >= args.size()) return kNone;  // no major premise yet
@@ -210,7 +211,7 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   for (uint32_t i = 0; i < rec->rules.size(); ++i)
     if (rec->rules[i].ctor == x_.const_name(c)) rule = &rec->rules[i], rule_idx = i;
   if (!rule) return kNone;
-  const std::vector<Idx> fields = x_.get_app_args(major);
+  const AppArgs fields = x_.get_app_args(major);
   if (rule->nfields > fields.size()) return kNone;  // a constructor not fully applied
   if (x_.const_num_levels(fn) != rec->lparams.size()) return kNone;  // infer rejects this
 
@@ -246,7 +247,7 @@ Idx TypeChecker::to_cnstr_when_K(const Decl& rec, Idx induct, Idx e) {
   const Idx I = x_.get_app_fn(type);
   if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != induct) return e;
   const Decl* ind = find_decl(induct);
-  const std::vector<Idx> targs = x_.get_app_args(type);
+  const AppArgs targs = x_.get_app_args(type);
   if (!ind || ind->ctors.empty() || targs.size() < rec.num_params) return e;
   Idx c = x_.constant(ind->ctors[0], x_.const_levels(I));
   for (uint32_t i = 0; i < rec.num_params; ++i) c = x_.app(c, targs[i]);
@@ -273,7 +274,7 @@ Idx TypeChecker::to_cnstr_when_structure(Idx induct, Idx e) {
   if (is_prop(type)) return e;
   // expand_eta_struct: S.mk params e.1 … e.n
   const Decl* mk = find_decl(ind->ctors[0]);
-  const std::vector<Idx> targs = x_.get_app_args(type);
+  const AppArgs targs = x_.get_app_args(type);
   if (!mk || targs.size() < mk->num_params) return e;
   Idx c = x_.constant(mk->name, x_.const_levels(I));
   for (uint32_t i = 0; i < mk->num_params; ++i) c = x_.app(c, targs[i]);

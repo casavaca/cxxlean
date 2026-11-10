@@ -109,16 +109,6 @@ Idx Exprs::push_local(Idx type, Idx value, BinderInfo info) {
 // proof can mention the same subterm a million times, and walking it a
 // million times would be hopeless.
 
-std::vector<Idx> Exprs::get_app_args(Idx e) const {
-  std::vector<Idx> args;
-  while (kind(e) == ExprKind::App) {
-    args.push_back(ex_.exprs[e].b);
-    e = ex_.exprs[e].a;
-  }
-  std::reverse(args.begin(), args.end());  // collected from the last argument back
-  return args;
-}
-
 Idx Exprs::instantiate_rev(Idx body, uint32_t n, const Idx* s) {
   if (n == 0) return body;
   inst_s_ = s;

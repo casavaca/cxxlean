@@ -82,7 +82,7 @@ Idx TypeChecker::infer_app(Idx e, bool infer_only) {
     // `f a₁ … aₙ` at once, as the official kernel: walk down the Pis of f's
     // type, and put the arguments in only when a Pi has to be computed
     // (ensure_pi), and at the end.
-    const std::vector<Idx> args = x_.get_app_args(e);
+    const AppArgs args = x_.get_app_args(e);
     Idx f_type = infer_type_core(x_.get_app_fn(e), true);
     uint32_t j = 0;  // args[j…i) are not put in yet
     for (uint32_t i = 0; i < args.size(); ++i) {
@@ -206,7 +206,7 @@ Idx TypeChecker::infer_proj(Idx e, bool infer_only) {
   const uint32_t idx = x_.proj_idx(e);
   const Idx type = whnf(infer_type_core(p, infer_only));
   const Idx I = x_.get_app_fn(type);
-  const std::vector<Idx> args = x_.get_app_args(type);
+  const AppArgs args = x_.get_app_args(type);
   auto invalid = [&] { return KernelError("invalid projection " + ex_.name_to_string(sname) + "." + std::to_string(idx)); };
   if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != sname) throw invalid();
   const Decl* S = find_decl(sname);
