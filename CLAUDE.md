@@ -7,30 +7,25 @@ in `CLAUDE.local.md`, which is not checked in.
 
 ## Goals, in order
 
-1. A kernel that can be read and learned from: the code is also the
-   teaching material ([docs/tutorial.md](docs/tutorial.md)).
-2. A good checker. Right answers are the floor. Balance memory and speed.
-
-## Right and wrong
-
-- The standard is the type theory, not the official kernel: accept what
-  is right, reject what is wrong. Never trade soundness for anything.
-  Accepting more than the official kernel is fine.
-- When a rule cannot be checked (not supported, too big to compute),
-  decline; do not guess.
+1. Learning Lean's kernel. Each change is explained and understood, to
+   a certain degree, before it is committed. Code that is easy to read
+   and to debug comes before fast code.
+2. A good checker. The standard is the type theory, not the official
+   kernel: accept what is right (more than the official kernel accepts
+   is fine), reject what is wrong, and decline what cannot be checked.
+   Right answers are the floor; above it, balance memory and speed.
 
 ## Writing code
 
-- Before implementing a rule, read the official kernel's function for it
-  (`src/kernel/type_checker.cpp` and its neighbours in the Lean 4 repo),
-  and use its names (`ensure_pi`, `infer_only`, `instantiate_rev`).
 - Code must be easy to read, to understand and to maintain. For example,
   read node fields through the named accessors (`app_fn`,
   `binding_domain`, ...), not as `x.a`, `x.b`. Positions appear only in
   the low-level code that moves fields around: the reader, node making,
   instantiate, compaction.
-- Each function implements a rule of the type theory; its comment states
-  the rule and why it holds, with an example.
+- The official kernel (`src/kernel/type_checker.cpp` and its neighbours
+  in the Lean 4 repo) is a good reference for a rule. Where cxxlean
+  follows it, use its names (`ensure_pi`, `infer_only`,
+  `instantiate_rev`).
 - Optimize only where the idea is clear. Skip, for now, anything that
   would need a hand-written structure as complex as a red-black tree.
 - Measure every change against the one before it (time and peak memory, on
