@@ -475,38 +475,59 @@ void Export::set_info(Idx e) {
   auto under = [](uint32_t r) { return r > 0 ? r - 1 : 0; };
   auto range = [&](Idx c) { return loose_bvar_range(c); };
   auto fvar = [&](Idx c) { return has_fvar(c); };
+  auto param = [&](Idx c) { return has_param(c); };
   uint32_t r = 0;
-  bool f = false;
+  bool f = false, p = false;
   switch (n.kind) {
     case ExprKind::BVar: r = n.a == UINT32_MAX ? UINT32_MAX : n.a + 1; break;
     case ExprKind::FVar: f = true; break;
+    case ExprKind::Sort: p = level_has_param(n.a); break;
+    case ExprKind::Const:
+      for (Idx i = 1; i <= extra[n.b] && !p; ++i) p = level_has_param(extra[n.b + i]);
+      break;
     case ExprKind::App:
       r = std::max(range(n.a), range(n.b));
       f = fvar(n.a) || fvar(n.b);
+      p = param(n.a) || param(n.b);
       break;
     case ExprKind::Lam:
     case ExprKind::Pi:
       r = std::max(range(n.a), under(range(n.b)));
       f = fvar(n.a) || fvar(n.b);
+      p = param(n.a) || param(n.b);
       break;
     case ExprKind::Let: {
       const Idx value = extra[n.b], body = extra[n.b + 1];
       r = std::max({range(n.a), range(value), under(range(body))});
       f = fvar(n.a) || fvar(value) || fvar(body);
+      p = param(n.a) || param(value) || param(body);
       break;
     }
     case ExprKind::Proj:
     case ExprKind::MData:
       r = range(n.a);
       f = fvar(n.a);
+      p = param(n.a);
       break;
-    default: break;  // Sort, Const, literals
+    default: break;  // literals
   }
   if (r >= kRangeMask) {
     wide_ranges[e] = r;
     r = kRangeMask;
   }
-  n.info = static_cast<uint16_t>(r | (f ? kHasFVar : 0));
+  n.info = static_cast<uint16_t>(r | (f ? kHasFVar : 0) | (p ? kHasParam : 0));
+}
+
+bool Export::level_has_param(Idx l) const {
+  const LevelNode& n = levels[l];
+  switch (n.kind) {
+    case LevelKind::Zero: return false;
+    case LevelKind::Param: return true;
+    case LevelKind::Succ: return level_has_param(n.a);
+    case LevelKind::Max:
+    case LevelKind::IMax: return level_has_param(n.a) || level_has_param(n.b);
+  }
+  return false;
 }
 
 ReadResult read_export(int fd, Export& out) {

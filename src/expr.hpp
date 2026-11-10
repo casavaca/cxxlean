@@ -262,6 +262,7 @@ class Exprs {
   // `bvar 1`: the lambda binds only bvar 0.
   uint32_t loose_bvar_range(Idx e) const { return ex_.loose_bvar_range(e); }
   bool has_fvar(Idx e) const { return ex_.has_fvar(e); }
+  bool has_param(Idx e) const { return ex_.has_param(e); }
 
   // `body` with its loose `bvar 0` replaced by `value`, and every other loose
   // bvar lowered by one, because one binder above them is gone.
@@ -392,6 +393,7 @@ class Exprs {
   uint32_t abs_n_ = 0;
   IdxMap abs_pos_;  // abstract: local id -> its position in the list
   const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
+  bool lp_skip_ = true;  // skip the terms without a parameter (has_param)
   Levels* lp_lv_ = nullptr;
   IdxMap inst_done_, abs_done_, lp_done_;
   size_t limit_ = SIZE_MAX;

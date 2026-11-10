@@ -290,12 +290,40 @@ them.
 (The two Mathlib runs were hours apart, on cores that were not equally
 idle; the other libraries gained 13 to 16%.)
 
+## 13. Skip what has no universe parameter
+
+`instantiate_lparams` sets a definition's universe parameters, `u` in
+`List.{u}`, each time the definition unfolds at new levels. It walked
+every node of the value and looked each one up in its memo, also the
+many that mention no parameter. The official kernel keeps a flag in each
+node, `has_param_univ`, and skips those. It once seemed to cost a byte
+per node; it fits in the 2 bytes of §8, as one bit taken from the loose
+bvar range (ranges from 16383 up move to the side table, as larger ones
+did). The test build walks every node a second time and checks that the
+result is the same term.
+
+| | before | after |
+|---|---|---|
+| Init | 68.9 | 67.2 |
+| cslib | 635 | 615 |
+
+(Billions of cycles on one core, the best of a few runs: the machine
+was shared, and wall-clock times varied by more than the change.)
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
   smaller, but 13% slower, and beta-ladder worse on both counts.
 * Keeping the index's insertion order when it grows, to simplify deletion:
   random reads made app-lam 30% slower.
-* Considered: the official kernel's `has_param_univ` flag, to skip
-  subterms with no universe parameter. One more byte per node, and
-  `lparams_of` (§8) does the job.
+* Compiler options: link-time optimization was 3 to 7% slower;
+  `-march=native` made no difference; profile-guided optimization gained
+  about 5% on the library it was trained on, too little for shipping
+  profiles with the source.
+* Collecting at 1M, 2M or 16M new nodes instead of 4M (§7): on
+  reachability, 19 s, 14 s and 10.5 s against 11 to 13 s, at 130, 220
+  and 880 MB against 380 MB. 4M stays.
+* Shrinking a memo table (IdxMap) back after a small use, so that a small
+  walk does not probe a large table: 5% more cycles, from growing it again.
+* Not looking up a bound variable in instantiate's memo, as it is quicker
+  to work out again: 1% fewer instructions, no fewer cycles.

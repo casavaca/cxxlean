@@ -231,10 +231,21 @@ Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vec
   lp_us_ = &us;
   lp_lv_ = &lv;
   lp_done_.reset();
-  return instantiate_lparams_go(e);
+  const Idx r = instantiate_lparams_go(e);
+  if constexpr (kPoison) {
+    // The test build checks the shortcut: walking every node, has_param
+    // or not, gives the same term.
+    lp_skip_ = false;
+    lp_done_.reset();
+    const Idx all = instantiate_lparams_go(e);
+    lp_skip_ = true;
+    if (all != r) poison_failed("instantiate_lparams: has_param skipped a universe parameter");
+  }
+  return r;
 }
 
 Idx Exprs::instantiate_lparams_go(Idx e) {
+  if ((!kPoison || lp_skip_) && !has_param(e)) return e;  // no parameter inside: nothing to set
   if (const Idx* r = lp_done_.find(e)) return *r;
   ExprNode n = ex_.exprs[e];
   const std::vector<Idx>&ps = *lp_ps_, &us = *lp_us_;
