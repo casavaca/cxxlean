@@ -17,10 +17,14 @@
 // hashing again; the rest of the hash is not needed, as same() decides.
 // (This index is the largest table a big declaration makes: 16-byte slots
 // with a generation each, as before, took about 3 GB at arena's app-lam.)
+//
+// The test build (kPoison) keeps a second index beside it, a plain
+// std::unordered_multimap, and checks every answer against it.
 #pragma once
 
 #include <algorithm>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "export.hpp"
@@ -38,11 +42,47 @@ class Interner {
       std::fill(slots_.begin(), slots_.end(), Slot{0, kNone});
     }
     count_ = 0;
+    if constexpr (kPoison) ref_.clear();
   }
 
   // An earlier node with hash `h` for which `same(idx)` holds, or kNone.
   template <class Same>
   Idx find(uint64_t h, Same same) const {
+    const Idx found = find_core(h, same);
+    if constexpr (kPoison) {
+      Idx expected = kNone;
+      for (auto [it, last] = ref_.equal_range(h); it != last; ++it)
+        if (same(it->second)) expected = it->second;
+      if (found != expected) poison_failed("Interner::find differs from the reference");
+    }
+    return found;
+  }
+
+  // Records node `idx`, with hash `h`; find said there was none like it.
+  void insert(uint64_t h, Idx idx) {
+    if (2 * (count_ + 1) > slots_.size()) grow();  // at most half full
+    place(static_cast<uint32_t>(h), idx);
+    if constexpr (kPoison) ref_.emplace(h, idx);
+  }
+
+  // Takes node `idx`, with hash `h`, out (Exprs::compact). Emptying its slot
+  // alone could cut a later node off from its own home slot, so the nodes
+  // after it in the run move back to fill the hole when they may (Knuth's
+  // Algorithm R for deletion with linear probing).
+  void erase(uint64_t h, Idx idx) {
+    if constexpr (kPoison) {
+      auto [it, last] = ref_.equal_range(h);
+      while (it != last && it->second != idx) ++it;
+      if (it == last) poison_failed("Interner::erase of a node the reference does not hold");
+      ref_.erase(it);
+    }
+    erase_core(h, idx);
+    if (kPoison && count_ != ref_.size()) poison_failed("Interner::erase: the count differs from the reference");
+  }
+
+ private:
+  template <class Same>
+  Idx find_core(uint64_t h, Same same) const {
     if (slots_.empty()) return kNone;
     const uint32_t lo = static_cast<uint32_t>(h);
     for (size_t i = lo & mask();; i = (i + 1) & mask()) {
@@ -52,19 +92,12 @@ class Interner {
     }
   }
 
-  // Records node `idx`, with hash `h`; find said there was none like it.
-  void insert(uint64_t h, Idx idx) {
-    if (2 * (count_ + 1) > slots_.size()) grow();  // at most half full
-    place(static_cast<uint32_t>(h), idx);
-  }
-
-  // Takes node `idx`, with hash `h`, out (Exprs::compact). Emptying its slot
-  // alone could cut a later node off from its own home slot, so the nodes
-  // after it in the run move back to fill the hole when they may (Knuth's
-  // Algorithm R for deletion with linear probing).
-  void erase(uint64_t h, Idx idx) {
+  void erase_core(uint64_t h, Idx idx) {
     size_t hole = static_cast<uint32_t>(h) & mask();
-    while (slots_[hole].idx != idx) hole = (hole + 1) & mask();
+    while (slots_[hole].idx != idx) {
+      if (kPoison && slots_[hole].idx == kNone) poison_failed("Interner::erase: the node is not in the table");
+      hole = (hole + 1) & mask();
+    }
     for (size_t j = (hole + 1) & mask(); slots_[j].idx != kNone; j = (j + 1) & mask()) {
       // The node at j may move to the hole if its home is not after the
       // hole on the way to j (cyclically): it then still finds it.
@@ -78,7 +111,6 @@ class Interner {
     --count_;
   }
 
- private:
   struct Slot {
     uint32_t lo;  // the low 32 bits of the node's hash
     Idx idx;      // kNone: the slot is empty
@@ -101,6 +133,7 @@ class Interner {
   }
   std::vector<Slot> slots_;
   size_t count_ = 0;
+  std::unordered_multimap<uint64_t, Idx> ref_;  // the test build's reference
 };
 
 // The finalizer of SplitMix64: every bit of x affects every bit of the

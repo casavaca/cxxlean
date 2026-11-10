@@ -6,6 +6,9 @@
 #     read as some other term.
 #   * instantiate_rev and abstract are checked against their definitions
 #     (src/expr.cpp).
+#   * The hand-written tables (IdxMap, Interner, compact's Relocation) are
+#     checked, answer by answer, against a std::unordered_map that holds the
+#     same entries.
 #   * Regions collect every few hundred nodes, so small tests collect too.
 #
 # Then the arena tests run twice, the second time with every cache off

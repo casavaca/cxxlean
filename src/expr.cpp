@@ -346,6 +346,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   moved.base_ = base;
   moved.to_ = kPoison ? static_cast<Idx>(end) : base;  // poisoned: no index is reused
   moved.kept_.assign((end - base + 63) / 64, 0);
+  moved.ref_.clear();
 
   // 1. Mark what the roots reach.
   auto is_kept = [&](Idx e) {
@@ -387,13 +388,17 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   // 2. Copy the kept nodes out, with what their side tables hold, every
   // child at its new place. n.b of a node with fields in Export::extra
   // points into kept_extra meanwhile.
+  // Until the nodes are in place there is nothing to check moved against
+  // (the test build's reference): this is moved, unchecked.
+  auto to = [&](Idx e) { return moved.find(e); };
   std::vector<ExprNode> kept;
+  std::vector<Idx> kept_from;  // the test build: where each kept node was
   std::vector<Idx> kept_extra;
   std::vector<std::string> kept_digits;
   kept.reserve(count);
   const auto& x = ex_.extra;
   for (Idx e = base; e < end; ++e) {
-    if (moved(e) == kNone) continue;
+    if (to(e) == kNone) continue;
     ExprNode n = ex_.exprs[e];
     const Idx at = static_cast<Idx>(kept_extra.size());
     switch (n.kind) {
@@ -402,15 +407,15 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
         n.b = at;
         break;
       case ExprKind::Let:
-        kept_extra.push_back(moved(x[n.b]));
-        kept_extra.push_back(moved(x[n.b + 1]));
-        n.a = moved(n.a);
+        kept_extra.push_back(to(x[n.b]));
+        kept_extra.push_back(to(x[n.b + 1]));
+        n.a = to(n.a);
         n.b = at;
         break;
       case ExprKind::Proj:
         kept_extra.push_back(x[n.b]);
         kept_extra.push_back(x[n.b + 1]);
-        n.a = moved(n.a);
+        n.a = to(n.a);
         n.b = at;
         break;
       case ExprKind::NatLit:
@@ -419,11 +424,12 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
         break;
       case ExprKind::App:
       case ExprKind::Lam:
-      case ExprKind::Pi: n.a = moved(n.a), n.b = moved(n.b); break;
-      case ExprKind::MData: n.a = moved(n.a); break;
+      case ExprKind::Pi: n.a = to(n.a), n.b = to(n.b); break;
+      case ExprKind::MData: n.a = to(n.a); break;
       default: break;
     }
     kept.push_back(n);
+    if constexpr (kPoison) kept_from.push_back(e);
   }
 
   // 3. Take every node past the mark out of the hash-consing index, and drop
@@ -444,7 +450,8 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   if (struct_hash_.size() > base) struct_hash_.resize(base);
 
   // 4. Put the kept nodes back, in the same order: node i lands at to_ + i.
-  for (ExprNode n : kept) {
+  for (size_t k = 0; k < kept.size(); ++k) {
+    ExprNode n = kept[k];
     size_t len = 0;  // how many fields n keeps in Export::extra
     if (n.kind == ExprKind::Const) len = 1 + kept_extra[n.b];
     if (n.kind == ExprKind::Let || n.kind == ExprKind::Proj) len = 2;
@@ -456,7 +463,12 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
       ex_.nat_lits.push_back(std::move(kept_digits[n.a]));
       n.a = static_cast<Idx>(ex_.nat_lits.size() - 1);
     }
-    if (push(n) != ex_.exprs.size() - 1) throw std::logic_error("compact: a kept node was already there");
+    const Idx at = push(n);
+    if (at != ex_.exprs.size() - 1) throw std::logic_error("compact: a kept node was already there");
+    if constexpr (kPoison) {
+      if (moved.find(kept_from[k]) != at) poison_failed("compact put a node somewhere else than Relocation says");
+      moved.ref_[kept_from[k]] = at;
+    }
   }
 
   // 5. What points at nodes: the roots, and is_equal's memo.
