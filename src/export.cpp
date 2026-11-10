@@ -233,7 +233,11 @@ class Reader {
 
   void expr(Ref root, uint64_t id) {
     ExprNode node;
-    if (Ref r = root.get("bvar")) {
+    if (Ref r = root.get("app")) {  // first, as most nodes are applications
+      node.kind = ExprKind::App;
+      node.a = expr_field(r, "fn");
+      node.b = expr_field(r, "arg");
+    } else if (Ref r = root.get("bvar")) {
       node.kind = ExprKind::BVar;
       node.a = u32(r, "bvar");
     } else if (Ref r = root.get("sort")) {
@@ -248,10 +252,6 @@ class Reader {
       ex_.extra.push_back(0);  // the number of levels, counted below
       for (Ref u = us.first(); u; u = u.next()) ex_.extra.push_back(level_ref(u64(u, "us")));
       ex_.extra[node.b] = static_cast<Idx>(ex_.extra.size() - node.b - 1);
-    } else if (Ref r = root.get("app")) {
-      node.kind = ExprKind::App;
-      node.a = expr_field(r, "fn");
-      node.b = expr_field(r, "arg");
     } else if (Ref r = root.get("lam"); r || (r = root.get("forallE"))) {
       node.kind = root.get("lam") ? ExprKind::Lam : ExprKind::Pi;
       name_field(r, "name");  // checked, but not kept (ExprNode)

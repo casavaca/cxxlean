@@ -35,8 +35,15 @@ Kind Ref::kind() const { return doc_->nodes_[id_].kind; }
 
 Ref Ref::get(std::string_view key) const {
   if (!is(Kind::Object)) return {};
-  for (uint32_t c = doc_->nodes_[id_].first; c != kNoNode; c = doc_->nodes_[c].next)
-    if (doc_->nodes_[c].key == key) return Ref(doc_, c);
+  for (uint32_t c = doc_->nodes_[id_].first; c != kNoNode; c = doc_->nodes_[c].next) {
+    // Keys are a few letters: comparing them in place is quicker than a
+    // call to memcmp, which operator== makes.
+    const std::string_view k = doc_->nodes_[c].key;
+    if (k.size() != key.size()) continue;
+    size_t i = 0;
+    while (i < k.size() && k[i] == key[i]) ++i;
+    if (i == k.size()) return Ref(doc_, c);
+  }
   return {};
 }
 

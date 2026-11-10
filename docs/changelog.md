@@ -327,7 +327,7 @@ last declaration, a huge one is not cleared again after every small one.
 
 (Billions of cycles, as in §13.)
 
-## 15. Reading a number
+## 15. Reading faster
 
 Reading a number checked at every digit whether the next one would
 overflow 64 bits, a division each time: 12% of reading. A number of up to
@@ -335,6 +335,12 @@ overflow 64 bits, a division each time: 12% of reading. A number of up to
 `18446744073709551615`; so the digits are now read without checks.
 Reading Std: 15.0 → 14.3 billion cycles. (Reading is 5 to 15% of a
 library's time; Mathlib's takes 41 s.)
+
+Looking up a member by its key was another 20%. Keys are a few letters,
+and comparing them in place is quicker than the call to `memcmp` that
+`==` on two strings makes; and of the kinds of expression record, the
+reader now tries the application first, as 85% of the nodes are
+applications. Reading Std: 14.3 → 12.0 billion cycles.
 
 ## Tried, or considered, and not kept
 
