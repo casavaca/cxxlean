@@ -184,7 +184,7 @@ class Exprs {
   // that export ids and new nodes live side by side.
   explicit Exprs(Export& ex) : ex_(ex) {}
 
-  // The raw node, for code that treats the fields a, b, c, d by position.
+  // The raw node, for code that treats the fields a and b by position.
   const ExprNode& operator[](Idx e) const { return ex_.exprs[e]; }
   ExprKind kind(Idx e) const { return ex_.exprs[e].kind; }
 

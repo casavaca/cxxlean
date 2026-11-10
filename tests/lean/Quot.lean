@@ -1,6 +1,6 @@
 -- Quotient types that quot_test.cpp checks: export.sh exports them with
--- Lean's own Quot, Quot.mk, Quot.lift and Quot.ind. No numerals: literals
--- come with M3.
+-- Lean's own Quot, Quot.mk, Quot.lift and Quot.ind. No numerals, so that
+-- this test does not depend on literals (literal_test.cpp tests those).
 
 inductive MyNat : Type
   | zero : MyNat

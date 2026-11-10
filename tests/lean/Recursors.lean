@@ -1,6 +1,7 @@
 -- Inductive types whose recursors recursor_test.cpp checks: export.sh
 -- exports them with Lean's own recursors, and cxxlean must generate the same.
--- No numerals: literals come with M3.
+-- No numerals, so that this test does not depend on literals
+-- (literal_test.cpp tests those).
 
 inductive MyNat : Type                     -- large elimination, rules
   | zero : MyNat

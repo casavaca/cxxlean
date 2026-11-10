@@ -4,8 +4,8 @@
 // tests/lean/literals.ndjson by tests/lean/export.sh. Its theorems hold only
 // if the kernel reads 5 as Nat.succ 4 and "ab" as String.ofList ['a', 'b'].
 // The library they pull in also has arithmetic on large numbers, which
-// declines until GMP; so the test asks for no error, and for the theorems
-// below to be checked, not declined.
+// GMP computes. The test asks for no error, and for the theorems below to
+// be checked, not declined.
 #include <cstdio>
 #include <string>
 
