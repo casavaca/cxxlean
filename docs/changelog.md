@@ -294,8 +294,8 @@ idle; the other libraries gained 13 to 16%.)
 
 `instantiate_lparams` sets a definition's universe parameters, `u` in
 `List.{u}`, each time the definition unfolds at new levels. It walked
-every node of the value and looked each one up in its memo, also the
-many that mention no parameter. The official kernel keeps a flag in each
+every node of the value and looked each one up in its memo, even the many
+nodes that mention no parameter. The official kernel keeps a flag in each
 node, `has_param_univ`, and skips those. It once seemed to cost a byte
 per node; it fits in the 2 bytes of §8, as one bit taken from the loose
 bvar range (ranges from 16383 up move to the side table, as larger ones

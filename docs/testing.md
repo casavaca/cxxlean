@@ -21,9 +21,18 @@ and expects a rejection.
 tools/run_tests.py arena-tests
 ```
 
-207 tests: the tutorial, known bugs in other checkers (and in the official
-kernel), corner cases, and tests made to be slow. cxxlean gives 207
-correct answers, none wrong, with a 300 s limit per test.
+208 tests (the package of 10 November 2026): the tutorial, known bugs in
+other checkers (and in the official kernel), corner cases, and tests made
+to be slow. cxxlean gives 208 correct answers, none wrong, with a 300 s
+limit per test.
+
+The package leaves out the corner cases on which either answer counts,
+because algorithmic and declarative def eq differ there (30 of them).
+Built with `lka.py build-test`, they run without a crash: cxxlean answers
+28 at once. On the other two it runs until the time limit, as the official
+kernel does, in a constant 8 MB (`eta-struct-major-no-whnf` and
+`eta-struct-major-and-no-whnf`: the major premise of a recursor has no
+whnf, and both kernels compute it before trying structure eta).
 
 ## Real libraries
 
@@ -96,7 +105,9 @@ checks compile away in the normal build.
   table held across a push that grows the table.
 * **Shortcuts against their definitions.** Putting n values in at once
   must give the same result as putting them in one at a time;
-  instantiate_rev must undo abstract; the values put in must be closed.
+  instantiate_rev must undo abstract; the values put in must be closed;
+  setting universe parameters while skipping the terms that have none must
+  give what walking every node gives.
 * **Reference tables.** Each of the checker's own hash tables (the caches,
   the hash-consing index, and compaction's map from old to new indices)
   keeps a `std::unordered_map` beside it, and every lookup, insertion and
@@ -115,6 +126,7 @@ Each check was tested by planting the bug it is meant to catch:
 | deletion from the hash-consing index leaves a node unreachable (Algorithm R's `>=` as `>`) | the reference tables, at once |
 | a cache loses an entry when it grows | the reference tables, at once |
 | compaction's relocation off by one past the first 64 nodes | the reference tables, at once |
+| the has-param flag leaves out a Const's first level | the shortcut check, at once (the normal build rejects the good Init.Prelude, at `Unit.unit`) |
 | one infer cache shared by checking and inferring | nothing in the arena's 80 bad tests |
 
 The last one is a blind spot of the tests, not of the check: no bad test
