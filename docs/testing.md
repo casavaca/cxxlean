@@ -1,76 +1,36 @@
 # How cxxlean is tested
 
-A checker is only as good as the evidence that it rejects what is wrong
-and accepts what is right. Here is the evidence, and how to reproduce it.
+The arena publishes the results. This page is about the method: how
+cxxlean is checked before it gets there. A checker is only as good as
+the evidence that it rejects what is wrong and accepts what is right.
 
 ## Unit tests
 
 `ctest --test-dir build` runs one test program per part of the kernel:
 expressions (instantiate, abstract, compaction), type inference and def
 eq, universe levels, inductive types, recursors, Quot, literals, nested
-inductives, the eager mode of `decide`, and structure eta in iota. The inductive tests are
-written in Lean (`tests/lean/*.lean`, exported by `tests/lean/export.sh`):
-cxxlean must generate, for `Nat`, `List`, `Vec`, `Eq`, mutual and nested
-types, exactly Lean's own recursors, and each test also breaks the export
-(a recursor with a rule too few, a constructor with a field too many, ...)
-and expects a rejection.
+inductives, the eager mode of `decide`, and structure eta in iota. Their
+inputs are written in Lean (`tests/lean/*.lean`, exported by
+`tests/lean/export.sh`): cxxlean must generate exactly Lean's own
+recursors for them, and each test also breaks the export (a recursor
+with a rule too few, a constructor with a field too many, ...) and
+expects a rejection.
 
-## The arena's test package
+## The arena's tests
 
 ```sh
 tools/run_tests.py arena-tests
 ```
 
-208 tests (the package of 10 November 2026): the tutorial, known bugs in
-other checkers (and in the official kernel), corner cases, and tests made
-to be slow. cxxlean gives 208 correct answers, none wrong, with a 300 s
-limit per test.
+The arena's test package (`lean-arena-tests.tar.gz` from its site): the
+tutorial, known bugs in other checkers and in the official kernel, and
+tests made to be slow. Every verdict must be right.
 
 The package leaves out the corner cases on which either answer counts,
-because algorithmic and declarative def eq differ there (30 of them).
-Built with `lka.py build-test`, they all get an answer at once, with no
-crash. Two of them, `eta-struct-major-no-whnf` and
-`eta-struct-major-and-no-whnf`, ran until the time limit before structure
-eta came first in iota (design.md §16), as they do on the official kernel
-of Lean 4.35.
-
-## Real libraries
-
-The arena's real-library tests, built with its `lka.py build-test`, and
-Mathlib at the arena's pin (Lean 4.34.1, rev d13f23b). cxxlean's column
-was measured locally on 10 November 2026: wall clock on one core of a
-shared machine, one run each (the same binary varied by 10 to 20% between
-busy and quiet hours). The official kernel's and kefir's columns are the
-arena's own published results, from its CI runners, so the columns are
-not exactly comparable. cxxlean's column will be replaced by the arena's
-once cxxlean has run there.
-
-| library | cxxlean | official | kefir |
-|---|---|---|---|
-| Init | 15 s · 0.18 GiB | 44 s · 0.6 GiB | 16 s · 0.2 GiB |
-| Std | 27 s · 0.33 GiB | 79 s · 0.9 GiB | 30 s · 0.3 GiB |
-| reachability | 13 s · 0.37 GiB | 20 s · 1.6 GiB | 4 s · 0.3 GiB |
-| con-leche | 31 s · 0.36 GiB | 70 s · 0.8 GiB | 38 s · 0.3 GiB |
-| Cedar | 34 s · 0.42 GiB | 95 s · 1.3 GiB | 44 s · 0.4 GiB |
-| navier-stokes-euler | 249 s · 0.66 GiB | 690 s · 2.5 GiB | 121 s · 0.6 GiB |
-| cslib | 150 s · 1.10 GiB | 506 s · 3.4 GiB | 119 s · 1.0 GiB |
-| Mathlib | 803 s · 3.44 GiB | 2610 s · 9.9 GiB | 315 s · 2.3 GiB |
-
-All are accepted, every declaration checked (Mathlib: 718,577).
-
-This found two bugs, both on good exports that cxxlean got wrong, and
-neither unsound:
-
-* **Cedar was rejected.** Its `Value` type is nested through a map whose
-  constructor holds a `List.{max u v}`. Building the auxiliary members
-  puts in u = v = 0; the official kernel then writes the level `0`, while
-  cxxlean wrote `max 0 0`. Equal levels, but recursors are compared node
-  by node. Level instantiation now simplifies as the official one does,
-  and `tests/lean/Nested.lean` has the smallest case.
-* **reachability took 28 minutes** (the official kernel: 20 s). Collection
-  dropped a cache entry as soon as its value was garbage, though its key
-  was still in use, so a breadth-first search computed the same whnf again
-  after every collection. A kept key now keeps its value.
+because algorithmic and declarative def eq differ there. The arena's
+repository builds them with `lka.py build-test`, and the real libraries
+too, from Init to Mathlib. Each corner case must get an answer
+without a crash, and each library must be accepted.
 
 ## Comparing with the official kernel
 
@@ -83,10 +43,6 @@ SMOKE_ONLY=name build/infer_smoke FILE.ndjson   # cxxlean
 lean tools/kernel_unfolds.lean                  # official, for a Lean file
 lean --run tools/replay_unfolds.lean FILE NAME  # official, for an export
 ```
-
-This found the missing eager mode (four `grind` proofs in Init: 238,000
-unfolds against the official 6,716) and the reachability bug above
-(every definition unfolded 20 to 26 times as often).
 
 ## The test build
 
@@ -129,10 +85,11 @@ Each check was tested by planting the bug it is meant to catch:
 | a cache loses an entry when it grows | the reference tables, at once |
 | compaction's relocation off by one past the first 64 nodes | the reference tables, at once |
 | the has-param flag leaves out a Const's first level | the shortcut check, at once (the normal build rejects the good Init.Prelude, at `Unit.unit`) |
-| one infer cache shared by checking and inferring | nothing in the arena's 80 bad tests |
+| one infer cache shared by checking and inferring | nothing in the arena's bad tests |
 
 The last one is a blind spot of the tests, not of the check: no bad test
 first infers a term without checks and then checks it. `typecheck_test`
 now has such a case (`id P P`) and fails on the planted bug.
 
-In the test build, the arena package runs clean, with caches on and off.
+The arena's package must run clean in the test build, with caches on and
+off.

@@ -12,10 +12,9 @@
   ([design.md](design.md) §16).
 * Unsafe and partial declarations are declined. The rest of the limits
   are in the [README](../README.md).
-* The arena's test package: 208 right answers out of 208. Its 30 corner
-  cases where either answer counts all get an answer.
-* Real libraries, from Init to Mathlib, are all accepted; Mathlib takes
-  803 s and 3.44 GiB on one core ([testing.md](testing.md)).
+* The arena's test package: every verdict right. Its corner cases where
+  either answer counts all get an answer.
+* Real libraries, from Init to Mathlib, are all accepted.
 
 How it got here, and why: [design.md](design.md).
 
