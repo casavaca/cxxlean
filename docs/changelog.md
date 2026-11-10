@@ -1,0 +1,300 @@
+# How cxxlean got fast and small
+
+[tutorial.md](tutorial.md) ends with a kernel that gives the right answers
+slowly, in a lot of memory, and never finishes some proofs. This is what
+was changed after that, in the order it was done, and why. Each change was
+measured against the one before, on one core; the numbers are from the
+commit that made it. "Init" is Lean's `Init` library; "the arena" is the
+[Lean Kernel Arena](https://arena.lean-lang.org/)'s 207 tests. Where a
+decision was mine, it says so.
+
+One choice was there from the start: the export is read in 4 MiB chunks,
+not mapped into memory. The arena measures the peak resident memory,
+which counts the pages of a mapped file: Init peaks at 519 MB mapped,
+213 MB read in chunks. (The official checker reads it as a stream too.)
+
+## 1. Drop a declaration's terms after it
+
+Every term the checker makes is a new node at the end of the table, and
+none is ever deleted: Init peaks at 7.4 GB.
+
+But a declaration is made only of the export's own nodes. Once it is
+checked, nothing made while checking it is needed again:
+
+```
+before:  [ export's nodes | made while checking d ......... ]
+                          ↑ mark
+after:   [ export's nodes ]          cut back to the mark
+```
+
+So `check_decl` notes the table's size before each declaration, cuts the
+table back to it afterwards, and empties the caches.
+
+Init: 7.4 GB → 448 MB.
+
+## 2. Tables that do not allocate
+
+instantiate, abstract and instantiate_lparams each remember what they
+have done, per node. They used a `std::unordered_map` built afresh for
+every call: one `malloc` per entry, one `free` when it went away. perf put
+45% of Init's time in malloc and free.
+
+Now each walk keeps one table from call to call: open addressing, with all
+entries in one array. Emptying it bumps a generation number; entries of
+older generations count as empty. Later every cache moved to the same
+table (`IdxMap`, `src/expr.hpp`).
+
+Init: 254 s → 92 s; later, for the caches, 24 s → 19 s.
+
+## 3. Arithmetic with GMP, but only for Lean's own functions
+
+Without fast arithmetic, `2^64 % 7` never finishes (tutorial, §14). The
+official kernel computes `Nat.add`, `Nat.div`, ... on literals with GMP,
+whenever the constant has that name. So an export may define its own
+`Nat.add`, and with it prove `4 = 0`: the kernel goes by the name, not the
+definition.
+
+The hard part is checking, in detail, that an export's definition is the
+function GMP computes. So I chose not to check that at all: use GMP only
+where the definition is exactly Lean's own, the one the official kernel's
+code is written for. To tell whether it is, Claude proposed a
+*fingerprint*: a SHA-256 hash of the definition and of everything it uses,
+recursively:
+
+```
+fp(Nat.div) = SHA-256( name, type, value,
+                       fp(Nat.div.go), fp(Nat.sub), ... )
+```
+
+A forged `Nat.div.go` changes the fingerprint of `Nat.div` too. Names are
+hashed, or else `Bool.true` and `Bool.false` could be swapped; a theorem's
+proof is not, since it never computes. The fingerprints of Lean 4.34.1 and
+4.35.0-rc4 are in `src/nat_fingerprints.inc`. A function that does not
+match is simply unfolded, slowly, as before.
+
+## 4. Hash-consing
+
+```lean
+(fun x => f x x) a     -- after beta: f a a
+```
+
+The checker builds terms like `f a a` over and over, each time as new
+nodes, so a cache keyed by node never finds the earlier copy. Hash-consing
+makes `push` look first for a node with the same content, and return it:
+
+```
+push(App f a)  →  an App f a made before?  return it
+               →  otherwise, a new node
+```
+
+Equal content now means equal index, and every cache finds a term however
+often it is rebuilt.
+
+Only the nodes made during the current declaration go in the index, and
+it is emptied with them. The export's own nodes stay out: the exporter
+has already made them unique, and indexing them would cost about 8 bytes
+for each of Mathlib's 105M nodes, 0.8 GB that never goes away.
+
+Arena: `discarded-argument-match` from a timeout to 0.96 s. The index
+started at 16 bytes a slot; at 8 (the node, and 32 bits of its hash), the
+arena's `app-lam` went from 4.0 to 2.7 GB.
+
+## 5. Nested inductives without new names
+
+For a nested inductive, the official kernel makes a copy, names it
+`_nested.List_1` (tutorial, §15), and renames everything back afterwards.
+A file may declare that name itself; the arena's `nested-name-capture`
+tries to.
+
+cxxlean gives the copy no name. The term `List Tree` itself is the second
+member of the block, and its recursor comes out exactly as Lean prints it,
+with nothing to rename back and no name to take.
+
+## 6. Ask the official kernel
+
+Four `grind` proofs in Init would not finish. We have a reference, the
+official kernel, so my idea was to look first at what it does: count how
+many definitions each kernel unfolds for one declaration, and compare.
+
+```sh
+SMOKE_ONLY=name build/infer_smoke FILE.ndjson   # cxxlean
+lean tools/kernel_unfolds.lean                  # the official kernel
+```
+
+| | cxxlean | official |
+|---|---|---|
+| unfolds, Init's four grind proofs | 238,000 | 6,716 |
+
+That found two gaps:
+
+* **Eager mode.** grind writes the arithmetic it needs computed as
+  `eagerReduce (Eq.refl true)`. The official kernel compares such an
+  argument in *eager* mode, where def eq computes Nat terms with GMP even
+  when they contain variables. With eager mode: 6,945 unfolds, and every
+  declaration of Init checked, at 293 MB instead of 734.
+* **Structural equality first.** The official def eq first asks whether
+  the two terms are the same, node by node. Hash-consing joins only the
+  terms made in one declaration, so a term made while checking and an
+  equal one from the export had different indices, and cxxlean went on to
+  compute; on the arena's `let-fold`, that meant a tree of 2^16 leaves the
+  official kernel never looks at. Now step 1 of def eq compares node by
+  node, with a 32-bit structural hash to reject most unequal pairs at
+  once.
+
+## 7. Collecting garbage inside a declaration
+
+Two arena tests, `magma-list-pair-n21` and `-deep-n36`, are `decide`
+proofs that compute for millions of steps. Each step makes a new term and
+leaves the last behind, and §1 frees nothing until the declaration ends:
+5 GB, and cxxlean declined. (The official kernel needs 4 and 8 GB on
+them: its caches hold their terms for the whole declaration.)
+
+We measured it: at the head of whnf's loop, the current term reaches only
+4% of what the loop has made. The rest can go.
+
+```
+whnf(e):
+  mark = table size               ← a region starts
+  loop:
+    collect: keep what t reaches  ← at the loop's head
+    t = one step of t
+```
+
+Why this is safe without reference counts: the loop's callers hold only
+terms older than the mark, which are never touched; and at the loop's
+head every step has returned, so `t` is the only term of the region still
+in use. Of the nodes after the mark, keep what `t` reaches, move them down
+in their old order (a child still comes before its parent), and drop the
+rest. Nested loops each do this for their own region, like a stack. The
+same argument holds when infer returns: only the type is needed.
+
+```
+before:  [ older | mark | made by the loop ............ ]
+                          ↑ t reaches a few
+after:   [ older | mark | kept ]
+```
+
+Dropped nodes must also leave the hash-consing index (`src/collect.cpp`,
+Knuth's Algorithm R for deleting with linear probing).
+
+pair-n21: 5 GB, declined → 568 MB, accepted. deep-n36: 5 GB, declined →
+320 MB, accepted.
+
+Collection waits for 4M new nodes, then for as many as the last collection
+kept, so that each new node pays a constant share of the work. (A 1M
+threshold used less memory, deep-n36 174 MB against 402, but was 9%
+slower. Memory is not this checker's first goal.)
+
+**Cache entries** were at first dropped whenever their key or value was.
+On the arena's `reachability`, a breadth-first search run by `decide`,
+this took 28 minutes (the official kernel: 20 s): the search asks for the
+whnf of the same subterm again and again; the subterm lived on, but its
+whnf, held only by the cache, was dropped at every collection and computed
+again. Now a kept key keeps its value (an *ephemeron*):
+
+```
+key kept     →  value kept, even if nothing else holds it
+key dropped  →  entry dropped: nobody can ask again
+```
+
+reachability: 28 min → 14 s.
+
+## 8. Do it the way the official kernel does
+
+After §7, the profiles showed almost nothing but node making. Most of it
+was work the official kernel avoids, one way or another:
+
+| change | before → after |
+|---|---|
+| beta puts all the arguments of `(fun x y z => b) a c d` in with one walk over b, not three | Init 50 → 37 s |
+| a constant's value at given levels is made once per Const node (`lparams_of`) | Init 37 → 31 s |
+| a node's fields are hashed in one go, not one after another | Init 31 → 27 s |
+| whnf_core results are cached by node, as in `m_whnf_core` | deep-n21 2.8 → 1.6 s |
+| a run of binders is opened in one walk, in infer and in def eq | Init 19 → 17 s |
+| has-fvar and the loose bvar range live in the node's 2 bytes of padding, not in side tables over every node | Init 281 → 243 MB |
+| checking runs on a thread with a 1 GiB stack (the arena's `app-lam` nests 4000 lambdas) | no crash |
+
+## 9. A test build
+
+Collection reuses the indices of dropped nodes; a mistake there is silent:
+the checker just checks the wrong term. A separate build makes such
+mistakes stop the program: dropped nodes stay in the table, marked dead,
+and every read checks; the shortcuts are checked against their
+definitions; the caches can be switched off, and no verdict may change;
+and (my idea) each hand-written hash table keeps a `std::unordered_map`
+beside it as the reference answer, at no cost to the normal build. Each
+check was tested by planting the bug it should catch. Details in
+[testing.md](testing.md).
+
+## 10. Bugs found by real libraries
+
+* **Cedar was rejected.** Its `Value` type is nested through a map whose
+  constructor holds a `List.{max u v}`. Making the copy puts in u = v = 0;
+  the official kernel then writes the level `0`, while cxxlean wrote `max
+  0 0`. Equal levels, but recursors are compared node by node, so the
+  generated one differed from the export's. Level instantiation now
+  simplifies a max it rebuilds, as the official one does.
+* **reachability** took 28 minutes: §7.
+
+## 11. Twelve-byte nodes
+
+App makes up 85.5% of Mathlib's 105M nodes and needs only two fields,
+function and argument; but every node had room for Let's four: 20 bytes.
+Now:
+
+```
+kind | brackets | facts (2 bytes) | a | b       12 bytes
+
+App      a: function     b: argument
+Lam, Pi  a: type         b: body
+Let      a: type         b: → value, body   in Export::extra
+Proj     a: structure    b: → name, index   in Export::extra
+Const    a: name         b: → levels        in Export::extra
+```
+
+A binder's name no longer fits, and is not kept. Of the three plans
+considered, this one costs next to nothing and saves two fields outright:
+the kernel never looks at the name (`fun x => x` and `fun y => y` are the
+same term). The others each cost something: a field moved out of the node,
+or a side table to look up.
+
+Fields were already read by name, with the official kernel's names
+(`app_fn`, `binding_domain`, `let_value`, ...), never by position (`n.a`,
+`n.b`). That was designed together, early on, from a principle of mine:
+code must be easy to read, to understand and to maintain, and a field
+called `.a` is none of these. It paid off here. Only the few functions
+that know where a field is had to change; the rest of the checker did not.
+
+| | 20 bytes | 12 bytes |
+|---|---|---|
+| arena | 103 s | 94 s |
+| Init | 17.2 s · 225 MB | 16.5 s · 188 MB |
+| Mathlib | 993 s · 4.59 GB | 1004 s · 3.61 GB |
+
+## 12. Arguments without allocating
+
+`get_app_args`, which gives the arguments of `f a b c` in order, returned
+a `std::vector` each time: whnf, def eq and infer call it millions of
+times, and malloc and free were again near the top of the profile. Now up
+to 16 arguments sit on the caller's stack. And whnf_core no longer
+collects the arguments when the head does not move: that path never used
+them.
+
+| | before | after |
+|---|---|---|
+| Init | 17.3 s | 15.0 s |
+| arena perf tests | 102 s | 93 s |
+| Mathlib | 1004 s | 763 s |
+
+(The two Mathlib runs were hours apart, on cores that were not equally
+idle; the other libraries gained 13 to 16%.)
+
+## Tried, or considered, and not kept
+
+* The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
+  smaller, but 13% slower, and beta-ladder worse on both counts.
+* Keeping the index's insertion order when it grows, to simplify deletion:
+  random reads made app-lam 30% slower.
+* Considered: the official kernel's `has_param_univ` flag, to skip
+  subterms with no universe parameter. One more byte per node, and
+  `lparams_of` (§8) does the job.
