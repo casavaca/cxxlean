@@ -368,7 +368,7 @@ class AddInductive {
     Unchecked written;         // Π (block parameters) (indices), ending in a Sort
     Idx type;                  // `written`, checked (for an auxiliary member, by check_aux_types)
     uint32_t nindices;
-    std::vector<Ctor> ctors;
+    std::vector<Ctor> ctors{};
     const Decl* rec = nullptr;  // the export's recursor: Tree.rec, Tree.rec_1, …
   };
   Idx head(const Member& m) { return x_.mk_app(x_.constant(m.name, m.levels), m.args); }
@@ -430,12 +430,18 @@ class AddInductive {
       } else if (!lv_.is_equivalent(level, result_level_)) {
         throw KernelError("mutually inductive types must live in the same universe");
       }
-      Member m{d.name, ind_levels(), params_, false, d.type, checked, d.num_indices, {}, nullptr};
+      Member m{.name = d.name,
+               .levels = ind_levels(),
+               .args = params_,
+               .aux = false,
+               .written = d.type,
+               .type = checked,
+               .nindices = d.num_indices};
       for (NameIdx c : d.ctors) {
         const Decl* cd = tc_.find_decl(c);
         if (!cd || cd->kind != DeclKind::Ctor || cd->block != block_)
           throw KernelError(ex_.name_to_string(c) + " is not a constructor of this inductive block");
-        m.ctors.push_back({c, cd->type, cd});
+        m.ctors.push_back({.name = c, .written = cd->type, .decl = cd});
       }
       members_.push_back(m);
       real_names_.push_back(d.name);
@@ -590,11 +596,18 @@ class AddInductive {
           J->lparams.size() != ls.size())
         throw KernelError("invalid nested inductive datatype '" + ex_.name_to_string(jname) + "'");
       const Unchecked type(x_.mk_pi(params_, put_params(*J, tc_.type_of(*J), ls, ds)));
-      Member m{J->name, ls, ds, true, type, kNone, J->num_indices, {}, nullptr};
+      Member m{.name = J->name,
+               .levels = ls,
+               .args = ds,
+               .aux = true,
+               .written = type,
+               .type = kNone,
+               .nindices = J->num_indices};
       for (NameIdx c : J->ctors) {
         const Decl* cd = tc_.find_decl(c);
         if (!cd) throw KernelError("invalid nested inductive datatype '" + ex_.name_to_string(jname) + "'");
-        m.ctors.push_back({c, Unchecked(x_.mk_pi(params_, put_params(*cd, tc_.type_of(*cd), ls, ds))), nullptr});
+        const Unchecked written(x_.mk_pi(params_, put_params(*cd, tc_.type_of(*cd), ls, ds)));
+        m.ctors.push_back({.name = c, .written = written, .decl = nullptr});
       }
       members_.push_back(m);
     }

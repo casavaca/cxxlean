@@ -498,7 +498,7 @@ Idx Exprs::mk_binding(ExprKind kind, const std::vector<Idx>& vars, Idx body) {
   const uint32_t n = static_cast<uint32_t>(vars.size());
   Idx r = abstract(body, n, vars.data());
   for (uint32_t i = n; i-- > 0;) {
-    const Local l = local(vars[i]);  // a copy: binder() may grow the tables
+    const Local l = local(vars[i]);
     r = binder(kind, abstract(l.type, i, vars.data()), r, l.info);
   }
   return r;

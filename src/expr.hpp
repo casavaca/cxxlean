@@ -254,7 +254,8 @@ class Exprs {
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.
   Idx push_local(Idx type, Idx value = kNone, BinderInfo info = BinderInfo::Default);
-  const Local& local(Idx fvar_node) const { return locals_[fvar_id(fvar_node)]; }
+  // A copy: push_local may grow the table under a reference.
+  Local local(Idx fvar_node) const { return locals_[fvar_id(fvar_node)]; }
 
   // --- variables -----------------------------------------------------------
   // 1 + the largest index of a bvar that is not bound inside `e`; 0 if `e`
