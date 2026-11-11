@@ -99,3 +99,8 @@ theorem size_node : size (.node (.cons (.node .nil) .nil)) = .succ (.succ .zero)
 noncomputable def leftmost (t : Inf) : MyNat :=
   Inf.rec (motive := fun _ => MyNat) MyNat.zero (fun _ ih => MyNat.succ (ih .zero)) t
 theorem leftmost_two : leftmost (.node fun _ => .node fun _ => .leaf) = .succ (.succ .zero) := rfl
+
+-- One field, a MyNat. recursor_test forges its field type into one that
+-- projects a Wrap (Lean itself cannot write that): Wrap.mk may not use itself.
+inductive Wrap : Type
+  | mk : MyNat → Wrap

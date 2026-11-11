@@ -72,6 +72,9 @@ checks compile away in the normal build.
   deletion is checked against that map.
 * **Caches off.** `CXXLEAN_NO_CACHE=1` switches every cache off; no verdict
   may change.
+* **Admitted declarations.** The terms of a declaration reach infer only
+  once it is admitted (design.md §18); `type_of` and the others check
+  that it is.
 * **Lasting caches.** The fingerprint caches live across declarations, so
   they refuse a node made during one (in every build).
 
@@ -85,6 +88,7 @@ Each check was tested by planting the bug it is meant to catch:
 | a cache loses an entry when it grows | the reference tables, at once |
 | compaction's relocation off by one past the first 64 nodes | the reference tables, at once |
 | the has-param flag leaves out a Const's first level | the shortcut check, at once (the normal build rejects the good Init.Prelude, at `Unit.unit`) |
+| infer_proj reads the type of S.mk before S.mk is admitted | the admitted check, at once, in `recursor_test` (the normal build accepts the forged Wrap) |
 | one infer cache shared by checking and inferring | nothing in the arena's bad tests |
 
 The last one is a blind spot of the tests, not of the check: no bad test

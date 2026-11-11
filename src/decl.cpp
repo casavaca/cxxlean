@@ -84,10 +84,12 @@ void TypeChecker::check_decl_core(uint32_t i) {
     return;
   }
 
-  ensure_sort(check(d.type));
-  if (d.kind == DeclKind::Thm && !is_prop(d.type)) throw KernelError("the type of a theorem must be a proposition");
+  const Checked type = check(d.type);
+  ensure_sort(type.type);
+  if (d.kind == DeclKind::Thm && !is_prop(type.term)) throw KernelError("the type of a theorem must be a proposition");
   if (d.kind == DeclKind::Def || d.kind == DeclKind::Thm || d.kind == DeclKind::Opaque) {
-    if (!is_def_eq(check(d.value), d.type)) throw KernelError("the value's type does not match the declared type");
+    if (!is_def_eq(check(d.value).type, type.term))
+      throw KernelError("the value's type does not match the declared type");
   }
 }
 

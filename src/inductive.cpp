@@ -160,6 +160,8 @@
 //                          to the block's parameters, as written
 //   elim_nested            an auxiliary member per nested occurrence
 //                          (section 9)
+//   check_aux_types        each auxiliary member's type is well typed and
+//                          ends in the block's universe
 //   init_elim_level        may the recursors eliminate into any Sort, or
 //                          only into Prop (section 7)?
 //   init_K_target          is the block a K target (section 8)?
@@ -335,8 +337,8 @@ class AddInductive {
     check_inductive_types();
     check_uniform_ind_occs();
     elim_nested();
-    check_aux_types();
     check_constructors();
+    check_aux_types();
     find_recursors();
     init_elim_level();
     init_K_target();
@@ -354,15 +356,17 @@ class AddInductive {
   // a type of the block, `List Tree` itself for an auxiliary member.
   struct Ctor {
     Idx name;           // Tree.node, or List.cons for an auxiliary member
-    Idx type;           // Π (block parameters) (fields), ending in the member
+    Unchecked written;  // Π (block parameters) (fields), ending in the member
     const Decl* decl;   // the export's constructor; nullptr for an auxiliary one
+    Idx type = kNone;   // `written`, once check_constructors has checked it
   };
   struct Member {
     Idx name;                  // the inductive type: Tree, or List
     std::vector<Idx> levels;   // its universe arguments
     std::vector<Idx> args;     // its parameters: the block's FVars, or `Tree` for List
     bool aux;
-    Idx type;                  // Π (block parameters) (indices), ending in a Sort
+    Unchecked written;         // Π (block parameters) (indices), ending in a Sort
+    Idx type;                  // `written`, checked (for an auxiliary member, by check_aux_types)
     uint32_t nindices;
     std::vector<Ctor> ctors;
     const Decl* rec = nullptr;  // the export's recursor: Tree.rec, Tree.rec_1, …
@@ -392,9 +396,9 @@ class AddInductive {
       if (d.num_params != nparams_)
         throw KernelError("number of parameters mismatch in inductive datatype declaration");
 
-      tc_.check(d.type);  // well typed
+      const Idx checked = tc_.check(d.type).term;  // well typed
       uint32_t i = 0, nindices = 0;
-      Idx type = tc_.whnf(d.type);
+      Idx type = tc_.whnf(checked);
       while (x_.kind(type) == ExprKind::Pi) {
         const auto [domain, body, info] = x_.binder_of(type);
         Idx var;
@@ -426,7 +430,7 @@ class AddInductive {
       } else if (!lv_.is_equivalent(level, result_level_)) {
         throw KernelError("mutually inductive types must live in the same universe");
       }
-      Member m{d.name, ind_levels(), params_, false, d.type, d.num_indices, {}, nullptr};
+      Member m{d.name, ind_levels(), params_, false, d.type, checked, d.num_indices, {}, nullptr};
       for (Idx c : d.ctors) {
         const Decl* cd = tc_.find_decl(c);
         if (!cd || cd->kind != DeclKind::Ctor || cd->block != block_)
@@ -457,7 +461,7 @@ class AddInductive {
     for (Member& m : members_)
       for (const Ctor& c : m.ctors) {
         std::unordered_set<uint64_t> seen;
-        uniform_occs(c.type, 0, lvls, seen, c.name);
+        uniform_occs(c.written.as_written(), 0, lvls, seen, c.name);
       }
   }
   void uniform_occs(Idx e, uint32_t offset, const std::vector<Idx>& lvls, std::unordered_set<uint64_t>& seen,
@@ -516,7 +520,7 @@ class AddInductive {
   void elim_nested() {
     for (size_t m = 0; m < members_.size(); ++m)
       for (size_t c = 0; c < members_[m].ctors.size(); ++c) {
-        Idx t = members_[m].ctors[c].type;
+        Idx t = members_[m].ctors[c].written.as_written();
         for (uint32_t i = 0; i < nparams_ && x_.kind(t) == ExprKind::Pi; ++i)
           t = x_.instantiate(x_.binding_body(t), params_[i]);
         std::unordered_set<Idx> seen;
@@ -573,21 +577,24 @@ class AddInductive {
   // The auxiliary members for `I Ds` at universe levels `ls`: a copy of each
   // type J of I's block, with J's parameters set to Ds. Its type and its
   // constructors' types are J's with the parameters put in, then
-  // Π (block parameters) put around, like the block's own.
+  // Π (block parameters) put around, like the block's own. J's types are
+  // checked (J comes before the block); Ds are not yet, so neither are the
+  // copies: check_constructors and check_aux_types check them.
   void add_aux(const Decl& I, const std::vector<Idx>& ls, const std::vector<Idx>& ds) {
     for (const Member& m : members_)
       if (m.aux && m.name == I.name && same_args(m.levels, m.args, ls, ds)) return;
     std::vector<Idx> all = I.all.empty() ? std::vector<Idx>{I.name} : I.all;
     for (Idx jname : all) {
       const Decl* J = tc_.find_decl(jname);
-      if (!J || J->kind != DeclKind::Induct || J->num_params != ds.size() || J->lparams.size() != ls.size())
+      if (!J || !tc_.admitted(*J) || J->kind != DeclKind::Induct || J->num_params != ds.size() ||
+          J->lparams.size() != ls.size())
         throw KernelError("invalid nested inductive datatype '" + ex_.name_to_string(jname) + "'");
-      Member m{J->name, ls, ds, true, kNone, J->num_indices, {}, nullptr};
-      m.type = x_.mk_pi(params_, put_params(*J, J->type, ls, ds));
+      const Unchecked type(x_.mk_pi(params_, put_params(*J, tc_.type_of(*J), ls, ds)));
+      Member m{J->name, ls, ds, true, type, kNone, J->num_indices, {}, nullptr};
       for (Idx c : J->ctors) {
         const Decl* cd = tc_.find_decl(c);
         if (!cd) throw KernelError("invalid nested inductive datatype '" + ex_.name_to_string(jname) + "'");
-        m.ctors.push_back({c, x_.mk_pi(params_, put_params(*cd, cd->type, ls, ds)), nullptr});
+        m.ctors.push_back({c, Unchecked(x_.mk_pi(params_, put_params(*cd, tc_.type_of(*cd), ls, ds))), nullptr});
       }
       members_.push_back(m);
     }
@@ -612,11 +619,16 @@ class AddInductive {
     return true;
   }
 
-  // An auxiliary member lives in the block's universe, like any member of a
-  // mutual block: Tree : Type cannot nest in a List of Props.
+  // An auxiliary member's type is well typed, and the member lives in the
+  // block's universe, like any member of a mutual block: Tree : Type cannot
+  // nest in a List of Props. Its type may mention the block's types, as
+  // `(Tree → Nat) → Type` does for `Foo Tree f` with
+  // `Foo (α : Type) : (α → Nat) → Type`; so this comes after
+  // check_constructors, where they are admitted.
   void check_aux_types() {
     for (Member& m : members_) {
       if (!m.aux) continue;
+      m.type = tc_.check(m.written).term;
       Idx type = m.type;
       for (uint32_t i = 0; i < nparams_; ++i) type = x_.instantiate(x_.binding_body(type), params_[i]);
       type = tc_.whnf(type);
@@ -650,7 +662,7 @@ class AddInductive {
     size_t count = 0;
     for (size_t t = 0; t < members_.size(); ++t) {
       for (uint32_t c = 0; c < members_[t].ctors.size(); ++c) {
-        const Ctor& ctor = members_[t].ctors[c];
+        Ctor& ctor = members_[t].ctors[c];
         const std::string name = ex_.name_to_string(ctor.name);
         if (const Decl* cd = ctor.decl) {
           // What the export says about the constructor must match the block.
@@ -663,7 +675,7 @@ class AddInductive {
             throw KernelError(name + ": its induct, cidx, numParams or universe parameters do not match the block");
         }
 
-        tc_.check(ctor.type);  // well typed
+        ctor.type = tc_.check(ctor.written).term;  // well typed
         Idx type = ctor.type;
         uint32_t i = 0;
         while (x_.kind(type) == ExprKind::Pi) {
@@ -966,7 +978,8 @@ class AddInductive {
       // Steps 4 to 6: the indices, the major premise, the motive at them.
       const Idx result = x_.app(x_.mk_app(info.motive, info.indices), info.major);
       const Idx type = x_.mk_pi(cat(cat(pre, info.indices), {info.major}), result);
-      if (!x_.is_equal(rec.type, type, lv_)) throw KernelError(name + ": its type differs from the generated recursor's");
+      if (!x_.is_equal(rec.type.as_written(), type, lv_))
+        throw KernelError(name + ": its type differs from the generated recursor's");
 
       // The rules: fun params motives minors fields => minor fields IHs,
       // each IH a recursive call, fun b₁ … => T.rec params motives minors
@@ -982,7 +995,7 @@ class AddInductive {
         }
         const Idx rhs = x_.mk_lambda(cat(pre, c.fields), x_.mk_app(x_.mk_app(c.minor, c.fields), ihs));
         const RecRule& rule = rec.rules[k];
-        if (rule.ctor != c.name || rule.nfields != c.fields.size() || !x_.is_equal(rule.rhs, rhs, lv_))
+        if (rule.ctor != c.name || rule.nfields != c.fields.size() || !x_.is_equal(rule.rhs.as_written(), rhs, lv_))
           throw KernelError(name + ": its rule for " + ex_.name_to_string(c.name) +
                             " differs from the generated one");
       }

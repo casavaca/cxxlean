@@ -53,7 +53,7 @@ int main() {
   // axiom Nat : Type
   Decl nat;
   nat.name = mk_name("Nat");
-  nat.type = type;
+  nat.type = Unchecked(type);
   add_decl(nat);
   const Idx Nat = x.constant(nat.name, {});
 
@@ -89,7 +89,7 @@ int main() {
       d.kind = DeclKind::Induct;
       d.name = mk_name("I");
       d.lparams = t.lparams;
-      d.type = t.type;
+      d.type = Unchecked(t.type);
       d.num_params = t.nparams;
       d.num_indices = t.nindices;
       d.block = block;
@@ -107,7 +107,7 @@ int main() {
         d.kind = DeclKind::Ctor;
         d.name = mk_name("I.mk");
         d.lparams = tys[t].lparams;
-        d.type = tys[t].ctors[c].type(last);
+        d.type = Unchecked(tys[t].ctors[c].type(last));
         d.induct = ex.decls[b.types[t]].name;
         d.cidx = c;
         d.num_params = tys[t].nparams;
@@ -159,8 +159,8 @@ int main() {
   Decl f;
   f.kind = DeclKind::Def;
   f.name = mk_name("F");
-  f.type = x.sort(lv.succ(lv.succ(Levels::zero())));
-  f.value = pi(Nat, type);
+  f.type = Unchecked(x.sort(lv.succ(lv.succ(Levels::zero()))));
+  f.value = Unchecked(pi(Nat, type));
   add_decl(f);
   check(accepted({{x.constant(f.name, {}), 0, 1}}), "I : F, with F := Nat → Type: one index");
 
@@ -178,12 +178,12 @@ int main() {
   // axiom z : Nat;  axiom s : Nat → Nat
   Decl zd;
   zd.name = mk_name("z");
-  zd.type = Nat;
+  zd.type = Unchecked(Nat);
   add_decl(zd);
   const Idx z = x.constant(zd.name, {});
   Decl sd;
   sd.name = mk_name("s");
-  sd.type = pi(Nat, Nat);
+  sd.type = Unchecked(pi(Nat, Nat));
   add_decl(sd);
   const Idx s = x.constant(sd.name, {});
   auto app = [&](Idx f, std::vector<Idx> as) {

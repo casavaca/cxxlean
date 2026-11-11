@@ -97,6 +97,40 @@ int main(int argc, char** argv) {
   check(verdict([](Export& ex) { decl(ex, "leftmost_two").value = decl(ex, "size_node").value; }).empty(),
         "leftmost = 2 proved by size = 2's proof: both are rfl at 2");
 
+  // --- a constructor may not use itself ---------------------------------------
+  // While a block's constructors are checked, its types are admitted and its
+  // constructors are not. A projection of a Wrap needs Wrap.mk, so Wrap.mk's
+  // type may not take one. Forged, with Wrap.rec and its rule to match:
+  //   Wrap.mk : (fun (_ : Wrap → MyNat) => MyNat) (fun (y : Wrap) => y.1) → Wrap
+  // It reduces to MyNat → Wrap; but the type of y.1 is read off the type of
+  // Wrap.mk, the very one being checked.
+  rejected("Wrap.mk's field type projects a Wrap", "invalid projection", [](Export& ex) {
+    Exprs x(ex);
+    Decl& mk = decl(ex, "Wrap.mk");
+    Decl& rec = decl(ex, "Wrap.rec");
+    const Idx wrap_name = decl(ex, "Wrap").name;
+    const Idx wrap = x.constant(wrap_name, {});
+    const Idx my_nat = x.binding_domain(mk.type.as_written());
+    const Idx field = x.app(x.binder(ExprKind::Lam, x.arrow(wrap, my_nat), my_nat, BinderInfo::Default),
+                            x.binder(ExprKind::Lam, wrap, x.proj(wrap_name, 0, x.bvar(0)), BinderInfo::Default));
+    // `(a : MyNat) → b` or `fun (a : MyNat) => b`, with `field` for MyNat.
+    auto with_field = [&](Idx e) {
+      const auto [domain, body, info] = x.binder_of(e);
+      return x.binder(x.kind(e), field, body, info);
+    };
+    mk.type = Unchecked(with_field(mk.type.as_written()));
+    // Wrap.rec : {motive : Wrap → Sort u} → (mk : (a : MyNat) → motive (Wrap.mk a)) → …
+    const auto [motive, t1, motive_info] = x.binder_of(rec.type.as_written());
+    const auto [minor, t2, minor_info] = x.binder_of(t1);
+    const Idx minor_f = with_field(minor);
+    rec.type = Unchecked(x.binder(ExprKind::Pi, motive, x.binder(ExprKind::Pi, minor_f, t2, minor_info), motive_info));
+    // Its rule: fun motive mk (a : MyNat) => mk a.
+    const auto [r_motive, r1, r_motive_info] = x.binder_of(rec.rules[0].rhs.as_written());
+    const auto [r_minor, r2, r_minor_info] = x.binder_of(r1);
+    rec.rules[0].rhs = Unchecked(x.binder(ExprKind::Lam, r_motive,
+                                          x.binder(ExprKind::Lam, minor_f, with_field(r2), r_minor_info), r_motive_info));
+  });
+
   if (failures == 0) std::printf("recursor_test: all passed\n");
   return failures == 0 ? 0 : 1;
 }

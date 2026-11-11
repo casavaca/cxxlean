@@ -104,9 +104,9 @@ void TypeChecker::check_nat_type() {
     const Decl* succ = find_decl(c.succ);
     const bool ok = nat->kind == DeclKind::Induct && nat->lparams.empty() && nat->num_params == 0 &&
                     nat->num_indices == 0 && nat->ctors.size() == 2 && nat->ctors[0] == c.zero &&
-                    nat->ctors[1] == c.succ && x_.is_equal(nat->type, x_.sort(lv_.succ(Levels::zero())), lv_) &&
-                    zero && x_.is_equal(zero->type, Nat, lv_) && succ &&
-                    x_.is_equal(succ->type, x_.arrow(Nat, Nat), lv_);
+                    nat->ctors[1] == c.succ && x_.is_equal(nat->type.as_written(), x_.sort(lv_.succ(Levels::zero())), lv_) &&
+                    zero && x_.is_equal(zero->type.as_written(), Nat, lv_) && succ &&
+                    x_.is_equal(succ->type.as_written(), x_.arrow(Nat, Nat), lv_);
     lit_.nat_ok = ok ? 1 : 2;
   }
   if (lit_.nat_ok == 2) throw NotImplemented("literals: Nat is not the usual inductive type");
@@ -135,13 +135,13 @@ void TypeChecker::check_string_type() {
       const Idx list_a = x_.app(x_.constant(c.list, {u}), alpha);
       const Decl* nil = find_decl(c.nil);
       const Decl* cons = find_decl(c.cons);
-      ok = x_.is_equal(list->type, x_.arrow(type_u, type_u), lv_) && nil->lparams == list->lparams &&
-           cons->lparams == list->lparams && x_.is_equal(nil->type, x_.mk_pi({alpha}, list_a), lv_) &&
-           x_.is_equal(cons->type, x_.mk_pi({alpha}, x_.arrow(alpha, x_.arrow(list_a, list_a))), lv_);
+      ok = x_.is_equal(list->type.as_written(), x_.arrow(type_u, type_u), lv_) && nil->lparams == list->lparams &&
+           cons->lparams == list->lparams && x_.is_equal(nil->type.as_written(), x_.mk_pi({alpha}, list_a), lv_) &&
+           x_.is_equal(cons->type.as_written(), x_.mk_pi({alpha}, x_.arrow(alpha, x_.arrow(list_a, list_a))), lv_);
     }
-    ok = ok && x_.is_equal(find_decl(c.string)->type, type, lv_) && x_.is_equal(find_decl(c.chr)->type, type, lv_) &&
-         x_.is_equal(find_decl(c.of_list)->type, x_.arrow(list_char, String), lv_) &&
-         x_.is_equal(find_decl(c.of_nat)->type, x_.arrow(Nat, Char), lv_);
+    ok = ok && x_.is_equal(find_decl(c.string)->type.as_written(), type, lv_) && x_.is_equal(find_decl(c.chr)->type.as_written(), type, lv_) &&
+         x_.is_equal(find_decl(c.of_list)->type.as_written(), x_.arrow(list_char, String), lv_) &&
+         x_.is_equal(find_decl(c.of_nat)->type.as_written(), x_.arrow(Nat, Char), lv_);
     lit_.string_ok = ok ? 1 : 2;
   }
   if (lit_.string_ok == 2) throw NotImplemented("literals: String, Char or List are not the usual ones");

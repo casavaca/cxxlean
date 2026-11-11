@@ -22,6 +22,10 @@ in `CLAUDE.local.md`, which is not checked in.
   `binding_domain`, ...), not as `x.a`, `x.b`. Positions appear only in
   the low-level code that moves fields around: the reader, node making,
   instantiate, compaction.
+- A term read from the file is `Unchecked`. It reaches infer, whnf and
+  def eq through `check`, or through `type_of` / `value_of` once its
+  declaration is admitted; `as_written()` is for comparing, hashing and
+  walking it.
 - The official kernel (`src/kernel/type_checker.cpp` and its neighbours
   in the Lean 4 repo) is a good reference for a rule. Where cxxlean
   follows it, use its names (`ensure_pi`, `infer_only`,

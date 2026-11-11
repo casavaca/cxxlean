@@ -314,7 +314,7 @@ class Reader {
     d.kind = kind;
     d.name = name_field(r, "name");
     d.lparams = name_list(r, "levelParams");
-    d.type = expr_field(r, "type");
+    d.type = Unchecked(expr_field(r, "type"));
     return d;
   }
 
@@ -326,7 +326,7 @@ class Reader {
 
   void definition(Ref r) {
     Decl d = header(r, DeclKind::Def);
-    d.value = expr_field(r, "value");
+    d.value = Unchecked(expr_field(r, "value"));
     d.all = name_list(r, "all", false);
     if (Ref h = r.get("hints")) {
       if (auto s = h.as_str()) {
@@ -353,14 +353,14 @@ class Reader {
 
   void theorem(Ref r) {
     Decl d = header(r, DeclKind::Thm);
-    d.value = expr_field(r, "value");
+    d.value = Unchecked(expr_field(r, "value"));
     d.all = name_list(r, "all", false);
     add_decl(std::move(d));
   }
 
   void opaque(Ref r) {
     Decl d = header(r, DeclKind::Opaque);
-    d.value = expr_field(r, "value");
+    d.value = Unchecked(expr_field(r, "value"));
     d.all = name_list(r, "all", false);
     d.safety = flag(r, "isUnsafe") ? Safety::Unsafe : Safety::Safe;
     add_decl(std::move(d));
@@ -424,7 +424,7 @@ class Reader {
       d.safety = flag(c, "isUnsafe") ? Safety::Unsafe : Safety::Safe;
       each(c, "rules", [&](Ref rule) {
         d.rules.push_back(RecRule{name_field(rule, "ctor"), u32(field(rule, "nfields"), "nfields"),
-                                  expr_field(rule, "rhs")});
+                                  Unchecked(expr_field(rule, "rhs"))});
       });
       b.recs.push_back(add_decl(std::move(d)));
     });

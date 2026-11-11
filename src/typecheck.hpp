@@ -52,6 +52,11 @@ inline constexpr const char* kGmpOps[] = {"Nat.add", "Nat.sub",  "Nat.mul", "Nat
                                           "Nat.xor", "Nat.shiftLeft", "Nat.shiftRight", "Nat.pow"};
 inline constexpr int kNumGmpOps = 14;
 
+// A term that check found well typed, and its type.
+struct Checked {
+  Idx term, type;
+};
+
 class TypeChecker {
  public:
   explicit TypeChecker(Export& ex) : ex_(ex), lv_(ex), x_(ex) {
@@ -63,11 +68,17 @@ class TypeChecker {
         c->switch_off();
   }
 
-  // The type of `e`, which must be closed (free variables are fine). `check`
-  // also checks that `e` is well typed, inside the declaration that
-  // check_decl set up; `infer` assumes it is.
+  // The type of `e`, which must be closed (free variables are fine) and
+  // well typed: a term of an admitted declaration (type_of, value_of), one
+  // check returned, or one the kernel made from those (a subterm, an
+  // instance, a whnf, a type).
   Idx infer(Idx e) { return infer_type_core(e, true); }
-  Idx check(Idx e) { return infer_type_core(e, false); }
+  // Checks that a term of the file is well typed, inside the declaration
+  // that check_decl set up, and gives it to infer, whnf and def eq.
+  Checked check(Unchecked e) {
+    const Idx term = e.as_written();
+    return {term, infer_type_core(term, false)};
+  }
 
   // Checks declaration i of the export, as the official kernel's
   // environment::add_* does. Throws KernelError when it is wrong, and
@@ -99,6 +110,24 @@ class TypeChecker {
   const Decl* find_decl(Idx name) const {
     auto it = ex_.decl_by_name.find(name);
     return it == ex_.decl_by_name.end() ? nullptr : &ex_.decls[it->second];
+  }
+  // A declaration the one being checked may refer to: one before it in the
+  // file, as the official kernel adds them to its environment one at a time
+  // (check_decl, and check_inductive for a block's own types).
+  bool admitted(const Decl& d) const { return static_cast<uint32_t>(&d - ex_.decls.data()) < visible_; }
+  // The terms of an admitted declaration. The kernel checked them before
+  // admitting it (or, for a recursor or Quot, built their equals and
+  // compared), so infer, whnf and def eq may use them. The test build checks
+  // that d is admitted.
+  Idx type_of(const Decl& d) const { return ensure_admitted(d).type.as_written(); }
+  Idx value_of(const Decl& d) const { return ensure_admitted(d).value.as_written(); }
+  Idx rhs_of(const Decl& rec, const RecRule& rule) const {
+    ensure_admitted(rec);
+    return rule.rhs.as_written();
+  }
+  const Decl& ensure_admitted(const Decl& d) const {
+    if (kPoison && !admitted(d)) poison_failed("the terms of a declaration not admitted yet");
+    return d;
   }
   // An inductive type with one constructor, no indices, and no recursive
   // field: a structure such as `Prod` or `Unit`.
@@ -267,10 +296,11 @@ class TypeChecker {
 
   // The declaration being checked (set by check_decl): its universe
   // parameters, its safety, and how many declarations it may refer to (those
-  // before it in the file).
+  // before it in the file). Before the first check_decl, all of them: the
+  // unit tests build declarations by hand and use them directly.
   const std::vector<Idx>* lparams_ = nullptr;
   Safety safety_ = Safety::Safe;
-  uint32_t visible_ = 0;
+  uint32_t visible_ = UINT32_MAX;
 
   // A node always has the same type, so each one is inferred once. This holds
   // with free variables too: an FVar's type never changes after it is made.

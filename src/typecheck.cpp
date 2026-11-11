@@ -64,7 +64,7 @@ Idx TypeChecker::infer_const(Idx e, bool infer_only) {
   if (!infer_only) {
     // A declaration may only use the ones before it: the official kernel
     // adds them to its environment one at a time, in file order.
-    if (static_cast<uint32_t>(d - ex_.decls.data()) >= visible_)
+    if (!admitted(*d))
       throw KernelError("unknown constant " + ex_.name_to_string(name) + " (declared later)");
     // Unsafe and partial definitions may loop or lie about their type, so a
     // safe declaration must not rest on them.
@@ -74,7 +74,7 @@ Idx TypeChecker::infer_const(Idx e, bool infer_only) {
       throw KernelError("a safe declaration uses the partial " + ex_.name_to_string(name));
     for (Idx l : x_.const_levels(e)) check_level(l);
   }
-  return x_.instantiate_lparams(d->type, d->lparams, x_.const_levels(e), lv_);
+  return x_.instantiate_lparams(type_of(*d), d->lparams, x_.const_levels(e), lv_);
 }
 
 Idx TypeChecker::infer_app(Idx e, bool infer_only) {
@@ -213,9 +213,11 @@ Idx TypeChecker::infer_proj(Idx e, bool infer_only) {
       args.size() != S->num_params + S->num_indices)
     throw invalid();
   const Decl* mk = find_decl(S->ctors[0]);
-  if (!mk) throw invalid();
+  // As in infer_const: S.mk must come before. While a block's constructors
+  // are checked, its types are admitted and its constructors are not.
+  if (!mk || (!infer_only && !admitted(*mk))) throw invalid();
 
-  Idx r = x_.instantiate_lparams(mk->type, mk->lparams, x_.const_levels(I), lv_);
+  Idx r = x_.instantiate_lparams(type_of(*mk), mk->lparams, x_.const_levels(I), lv_);
   for (uint32_t i = 0; i < S->num_params; ++i) {  // the parameters
     r = whnf(r);
     if (x_.kind(r) != ExprKind::Pi) throw invalid();

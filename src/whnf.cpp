@@ -141,7 +141,7 @@ Idx TypeChecker::unfold_definition(Idx e) {
 }
 
 // The value of `c.{us}`, the official instantiate_value_lparams.
-Idx TypeChecker::instantiate_value_lparams(const Decl& d, Idx c) { return lparams_of(d.value, d, c, 0); }
+Idx TypeChecker::instantiate_value_lparams(const Decl& d, Idx c) { return lparams_of(value_of(d), d, c, 0); }
 
 // `e`, a term of declaration d, with d's universe parameters set to the
 // levels of the Const node `c`: its value (which = 0) or the right side of
@@ -220,7 +220,7 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   if (rule->nfields > fields.size()) return kNone;  // a constructor not fully applied
   if (x_.const_num_levels(fn) != rec->lparams.size()) return kNone;  // infer rejects this
 
-  Idx r = lparams_of(rule->rhs, *rec, fn, rule_idx + 1);
+  Idx r = lparams_of(rhs_of(*rec, *rule), *rec, fn, rule_idx + 1);
   for (size_t i = 0; i < nstart; ++i) r = x_.app(r, args[i]);
   for (size_t i = fields.size() - rule->nfields; i < fields.size(); ++i) r = x_.app(r, fields[i]);
   for (size_t i = major_idx + 1; i < args.size(); ++i) r = x_.app(r, args[i]);
@@ -232,7 +232,7 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
 // nested Tree. kNone if the type is not as expected.
 Idx TypeChecker::major_induct(const Decl& rec) {
   if (auto it = major_induct_.find(rec.name); it != major_induct_.end()) return it->second;
-  Idx t = rec.type;
+  Idx t = type_of(rec);
   const size_t major_idx = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices;
   for (size_t i = 0; i < major_idx && x_.kind(t) == ExprKind::Pi; ++i) t = x_.binding_body(t);
   Idx r = kNone;

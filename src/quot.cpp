@@ -79,7 +79,7 @@ void TypeChecker::check_eq_type(uint32_t i) {
   {
     const Idx alpha = x_.push_local(x_.sort(lv_.param(eq->lparams[0])));
     const Idx want = x_.mk_pi({alpha}, x_.arrow(alpha, x_.arrow(alpha, prop)));
-    if (!x_.is_equal(eq->type, want, lv_)) throw KernelError("Quot needs Eq : {α : Sort u} → α → α → Prop");
+    if (!x_.is_equal(eq->type.as_written(), want, lv_)) throw KernelError("Quot needs Eq : {α : Sort u} → α → α → Prop");
   }
   const Decl* refl = find_decl(eq->ctors[0]);
   if (!refl || refl->lparams.size() != 1) throw KernelError("Quot needs Eq.refl with one universe parameter");
@@ -87,7 +87,7 @@ void TypeChecker::check_eq_type(uint32_t i) {
   const Idx alpha = x_.push_local(x_.sort(u));
   const Idx a = x_.push_local(alpha);
   const Idx want = x_.mk_pi({alpha, a}, x_.mk_app(x_.constant(eq->name, {u}), {alpha, a, a}));
-  if (!x_.is_equal(refl->type, want, lv_)) throw KernelError("Quot needs Eq.refl : {α : Sort u} → (a : α) → a = a");
+  if (!x_.is_equal(refl->type.as_written(), want, lv_)) throw KernelError("Quot needs Eq.refl : {α : Sort u} → (a : α) → a = a");
 }
 
 // Declaration i is one of the four constants of section 2: build its type,
@@ -154,7 +154,7 @@ void TypeChecker::check_quot(uint32_t i) {
       break;
     }
   }
-  if (!x_.is_equal(d.type, want, lv_)) throw KernelError(name + ": its type differs from the kernel's own");
+  if (!x_.is_equal(d.type.as_written(), want, lv_)) throw KernelError(name + ": its type differs from the kernel's own");
 }
 
 // Section 3's rules, the official quot_reduce_rec. In

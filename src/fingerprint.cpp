@@ -156,14 +156,14 @@ Hash TypeChecker::block_fp(uint32_t b) {
     const Decl& d = ex_.decls[t];
     h.tag("type");
     header_fp(h, d);
-    h.hash(expr_fp(d.type, b)).num(d.num_params).num(d.num_indices).num(d.ctors.size());
+    h.hash(expr_fp(d.type.as_written(), b)).num(d.num_params).num(d.num_indices).num(d.ctors.size());
     for (Idx c : d.ctors) member(c);
   }
   for (uint32_t c : blk.ctors) {
     const Decl& d = ex_.decls[c];
     h.tag("ctor");
     header_fp(h, d);
-    h.hash(expr_fp(d.type, b));
+    h.hash(expr_fp(d.type.as_written(), b));
     member(d.induct);
     h.num(d.cidx).num(d.num_params).num(d.num_fields);
   }
@@ -171,11 +171,11 @@ Hash TypeChecker::block_fp(uint32_t b) {
     const Decl& d = ex_.decls[r];
     h.tag("rec");
     header_fp(h, d);
-    h.hash(expr_fp(d.type, b)).num(d.num_params).num(d.num_indices).num(d.num_motives).num(d.num_minors);
+    h.hash(expr_fp(d.type.as_written(), b)).num(d.num_params).num(d.num_indices).num(d.num_motives).num(d.num_minors);
     h.num(d.k).num(d.rules.size());
     for (const RecRule& rule : d.rules) {
       member(rule.ctor);
-      h.num(rule.nfields).hash(expr_fp(rule.rhs, b));
+      h.num(rule.nfields).hash(expr_fp(rule.rhs.as_written(), b));
     }
   }
   return block_fp_[b] = h.done();
@@ -199,27 +199,27 @@ Hash TypeChecker::decl_fingerprint(uint32_t i) {
     case DeclKind::Axiom:
       h.tag("axiom");
       header_fp(h, d);
-      h.hash(expr_fp(d.type, kNoBlock));
+      h.hash(expr_fp(d.type.as_written(), kNoBlock));
       break;
     case DeclKind::Def:
       h.tag("def");
       header_fp(h, d);
-      h.hash(expr_fp(d.type, kNoBlock)).hash(expr_fp(d.value, kNoBlock));
+      h.hash(expr_fp(d.type.as_written(), kNoBlock)).hash(expr_fp(d.value.as_written(), kNoBlock));
       break;
     case DeclKind::Thm:  // the statement, not the proof
       h.tag("thm");
       header_fp(h, d);
-      h.hash(expr_fp(d.type, kNoBlock));
+      h.hash(expr_fp(d.type.as_written(), kNoBlock));
       break;
     case DeclKind::Opaque:  // the value never unfolds
       h.tag("opaque");
       header_fp(h, d);
-      h.hash(expr_fp(d.type, kNoBlock));
+      h.hash(expr_fp(d.type.as_written(), kNoBlock));
       break;
     case DeclKind::Quot:
       h.tag("quot").num(static_cast<uint64_t>(d.quot));
       header_fp(h, d);
-      h.hash(expr_fp(d.type, kNoBlock));
+      h.hash(expr_fp(d.type.as_written(), kNoBlock));
       break;
   }
   fp_[i] = h.done();

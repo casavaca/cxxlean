@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     // closed : @Eq Bool (Nat.beq 1000000 1000000) true; make the right side false.
     Exprs x(ex);
     for (const Decl& b : ex.decls)
-      if (ex.name_to_string(b.name) == "Bool.false") d.type = x.app(x.app_fn(d.type), x.constant(b.name, {}));
+      if (ex.name_to_string(b.name) == "Bool.false") d.type = Unchecked(x.app(x.app_fn(d.type.as_written()), x.constant(b.name, {})));
   });
 
   if (failures == 0) std::printf("eager_test: all passed\n");

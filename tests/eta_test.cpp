@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
     Decl& d = decl(ex, "prodMajorNoWhnf");
     Exprs x(ex);
     for (const Decl& b : ex.decls)
-      if (ex.name_to_string(b.name) == "Nat.zero") d.type = x.app(x.app_fn(d.type), x.constant(b.name, {}));
+      if (ex.name_to_string(b.name) == "Nat.zero") d.type = Unchecked(x.app(x.app_fn(d.type.as_written()), x.constant(b.name, {})));
   });
 
   if (failures == 0) std::printf("eta_test: all passed\n");

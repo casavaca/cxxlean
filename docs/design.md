@@ -397,6 +397,29 @@ same ones, in the same order.
 
 (Billions of cycles, as in §13.)
 
+## 18. Unchecked terms
+
+When reviewing the code, I noticed that `check` and `infer` are easy to
+mix up: both take an `Idx`, and nothing stops a call of infer on a term
+straight from the file, which only check may take. I asked for a way to
+forbid inferring anything before it is checked. Claude proposed a type:
+a declaration's terms are now `Unchecked`, an `Idx` under another name,
+so `infer(d.type)` does not compile. They become an `Idx` through
+`check`, or through `type_of` / `value_of` once their declaration is
+admitted; `as_written()` reads them as data, to compare or hash. It costs
+nothing: the hot functions compile to the same machine code.
+
+The refactor pinpointed two flaws:
+
+* A constructor that projects its own type was accepted,
+  `Wrap.mk : (fun (_ : Wrap → MyNat) => MyNat) (fun (y : Wrap) => y.1) → Wrap`
+  (forged in `recursor_test`): typing `y.1` read the type of Wrap.mk, the
+  one being checked. It is now rejected, as by the official kernel.
+* The type of a nested auxiliary member (`List Tree`) went into whnf
+  unchecked. The verdicts were right; now it is checked, after the
+  constructors, as it may mention the block's own types
+  (`tests/lean/Nested.lean`).
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB

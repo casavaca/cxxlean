@@ -27,3 +27,7 @@ have the details.
 * November 2026: we decided to check the arguments of `f a b c` in one
   walk down f's type, instead of one at a time as the official kernel
   does (design.md §17): 5 to 8% fewer cycles on Init, Std and cslib.
+* November 2026: we gave the file's terms a type of their own, so that
+  only check hands them to infer (design.md §18). Fitting the code to it
+  found an ill-typed constructor we had accepted, one that projects its
+  own type.

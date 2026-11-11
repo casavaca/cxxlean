@@ -100,7 +100,7 @@ int main() {
   Decl d;
   d.name = id_name;
   d.lparams = {u_name};
-  d.type = pi(x.sort(u), x.sort(u));
+  d.type = Unchecked(pi(x.sort(u), x.sort(u)));
   ex.decls.push_back(d);
   ex.decl_by_name[id_name] = 0;
   check(same(ex, tc.infer(x.constant(id_name, {Levels::zero()})), pi(prop, prop)),
@@ -119,8 +119,8 @@ int main() {
     d.kind = kind;
     d.name = name;
     d.lparams = std::move(lparams);
-    d.type = type;
-    d.value = value;
+    d.type = Unchecked(type);
+    d.value = Unchecked(value);
     ex.decl_by_name[name] = static_cast<uint32_t>(ex.decls.size());
     ex.decls.push_back(d);
     return name;
@@ -169,7 +169,7 @@ int main() {
   // infer_only has seen the same term: the two keep separate caches.
   const Idx bad_app = x.app(x.app(id_fun, p), p);  // id P P: P is not a proof of P
   check(!throws<KernelError>([&] { tc.infer(bad_app); }), "infer_only takes id P P");
-  check(throws<KernelError>([&] { tc.check(bad_app); }), "check rejects id P P after infer_only took it");
+  check(throws<KernelError>([&] { tc.check(Unchecked(bad_app)); }), "check rejects id P P after infer_only took it");
 
   // --- is_def_eq -------------------------------------------------------------
   const Idx q = x.push_local(prop);  // another Q : Prop

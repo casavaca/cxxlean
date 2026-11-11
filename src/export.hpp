@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -138,18 +139,38 @@ enum class Safety : uint8_t { Safe, Unsafe, Partial };
 enum class HintKind : uint8_t { Opaque, Abbrev, Regular };
 enum class QuotKind : uint8_t { Type, Ctor, Lift, Ind };
 
+// A term of a declaration as the file writes it, not yet checked. It may be
+// ill typed, and infer, whnf and def eq assume their terms are well typed:
+// on an ill-typed one they may loop or answer wrong. So they get an export
+// term in one of two ways: from TypeChecker::check, which checks it, or,
+// once its declaration is admitted, from TypeChecker::type_of and value_of.
+// `as_written` is for reading it as data: comparing it node by node,
+// hashing it, walking it for its shape.
+//
+// It is an Idx with a different type, so it costs nothing at run time.
+class Unchecked {
+ public:
+  Unchecked() = default;
+  explicit Unchecked(Idx e) : e_(e) {}
+  Idx as_written() const { return e_; }
+
+ private:
+  Idx e_ = kNone;
+};
+static_assert(sizeof(Unchecked) == sizeof(Idx) && std::is_trivially_copyable_v<Unchecked>);
+
 struct RecRule {
   Idx ctor = kNone;  // canonical name id
   uint32_t nfields = 0;
-  Idx rhs = kNone;
+  Unchecked rhs;
 };
 
 struct Decl {
   DeclKind kind = DeclKind::Axiom;
   Idx name = kNone;          // canonical name id
   std::vector<Idx> lparams;  // canonical name ids
-  Idx type = kNone;
-  Idx value = kNone;  // Def, Thm, Opaque
+  Unchecked type;
+  Unchecked value;  // Def, Thm, Opaque
   Safety safety = Safety::Safe;
   HintKind hint = HintKind::Opaque;
   uint32_t height = 0;    // Regular hints

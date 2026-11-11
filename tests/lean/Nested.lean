@@ -33,6 +33,15 @@ inductive Value where
   | prim : Nat → Value
   | record : MyMap String Value → Value
 
+-- An auxiliary member whose type mentions the block: Foo W f gives the
+-- member Foo W, of type (W → Nat) → Type. So its type is checked after the
+-- constructors, where W is admitted.
+inductive Foo (α : Type) : (α → Nat) → Type where
+  | mk (f : α → Nat) : Foo α f
+inductive W where
+  | leaf : W
+  | node : Foo W (fun _ => 0) → W
+
 -- Iota through Tree.rec_1: the IH of node is Tree.rec_1 on the list.
 noncomputable def Tree.size (t : Tree) : Nat :=
   Tree.rec (motive_1 := fun _ => Nat) (motive_2 := fun _ => Nat)
