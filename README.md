@@ -9,7 +9,7 @@ through it with the official kernel's source and small examples until I
 understood it. The reasoning behind each step is in its commit message.
 
 How the kernel works, from the simplest version up: [docs/tutorial.md](docs/tutorial.md).
-How it got fast and small, and why it is built as it is: [docs/design.md](docs/design.md).
+How it got fast and small, how its code got better, and why: [docs/design.md](docs/design.md).
 What changed since: [docs/changelog.md](docs/changelog.md).
 How it is tested: [docs/testing.md](docs/testing.md).
 
@@ -56,7 +56,7 @@ build/cxxlean [-v] FILE.ndjson     # or read $IN, or stdin
 ```
 
 Exit codes follow the arena: 0 accept, 1 reject, 2 decline, 3 internal
-error. It needs a C++20 compiler and GMP.
+error. It needs a C++23 compiler and GMP.
 
 `build/infer_smoke FILE.ndjson` checks every declaration, continuing past
 errors, and tallies the outcomes by kind of declaration.

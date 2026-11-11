@@ -1,13 +1,17 @@
-# How cxxlean got fast and small
+# How cxxlean was designed
 
 [tutorial.md](tutorial.md) ends with a kernel that gives the right answers
 slowly, in a lot of memory, and never finishes some proofs. This is what
-was changed after that, in the order it was done, and why. Each change was
-measured against the one before, on one core; the numbers are from the
+was changed after that, and why, in two parts: how it got fast and small
+(§1 on), and how the code itself got better: easier to read, to debug and
+to keep right (Q1 on). Each part is in the order it was done. Each change
+was measured against the one before, on one core; the numbers are from the
 commit that made it. "Init" is Lean's `Init` library; "the arena" is the
-[Lean Kernel Arena](https://arena.lean-lang.org/)'s 207 tests (208 from
-10 November 2026). Where a decision was mine, it says so. What changes
-from now on is in [changelog.md](changelog.md).
+[Lean Kernel Arena](https://arena.lean-lang.org/)'s 207 tests (208 from 10
+November 2026). Where a decision was mine, it says so. What changes from
+now on is in [changelog.md](changelog.md).
+
+# Part 1. Fast and small
 
 One choice was there from the start: the export is read in 4 MiB chunks,
 not mapped into memory. The arena measures the peak resident memory,
@@ -397,29 +401,6 @@ same ones, in the same order.
 
 (Billions of cycles, as in §13.)
 
-## 18. Unchecked terms
-
-When reviewing the code, I noticed that `check` and `infer` are easy to
-mix up: both take an `Idx`, and nothing stops a call of infer on a term
-straight from the file, which only check may take. I asked for a way to
-forbid inferring anything before it is checked. Claude proposed a type:
-a declaration's terms are now `Unchecked`, an `Idx` under another name,
-so `infer(d.type)` does not compile. They become an `Idx` through
-`check`, or through `type_of` / `value_of` once their declaration is
-admitted; `as_written()` reads them as data, to compare or hash. It costs
-nothing: the hot functions compile to the same machine code.
-
-The refactor pinpointed two flaws:
-
-* A constructor that projects its own type was accepted,
-  `Wrap.mk : (fun (_ : Wrap → MyNat) => MyNat) (fun (y : Wrap) => y.1) → Wrap`
-  (forged in `recursor_test`): typing `y.1` read the type of Wrap.mk, the
-  one being checked. It is now rejected, as by the official kernel.
-* The type of a nested auxiliary member (`List Tree`) went into whnf
-  unchecked. The verdicts were right; now it is checked, after the
-  constructors, as it may mention the block's own types
-  (`tests/lean/Nested.lean`).
-
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
@@ -446,3 +427,36 @@ The refactor pinpointed two flaws:
   cycles for 22% more memory, and cslib 0.4% for 234 MB more: most of
   what was looked up was cheap to infer again. (A first count had put the
   repeated work at 16%, but its own bookkeeping was inside what it timed.)
+
+# Part 2. Code quality
+
+Changes to how the C++ is written, for the people who read, debug and
+maintain it. They are not meant to change what the checker does; when one
+turns up a mistake, as Q1 did, the fix comes with it. The principle is
+mine, from the start: code must be easy to read, to understand and to
+maintain (§11).
+
+## Q1. Types that say what a value is
+
+When reviewing the code, I noticed that `check` and `infer` are easy to
+mix up: both take an `Idx`, and nothing stops a call of infer on a term
+straight from the file, which only check may take. The cause is wider.
+One type, `Idx`, stood for an expression, a name, a level and a
+declaration index, checked or not; so a signature did not say which, and
+the compiler could not catch one passed for another. It is §11's
+principle again: as a field called `.a` says nothing, neither does a
+value that is always an `Idx`. I asked for a way to forbid inferring
+anything before it is checked, and Claude proposed types; then, at my
+request, Claude reviewed the code for more of the same, and of those
+found I thought the names mattered most.
+
+* A declaration's terms are `Unchecked`. They become an `Idx` through
+  `check`, or through `type_of` / `value_of` once their declaration is
+  admitted; `as_written()` reads them as data, to compare or hash.
+* Names are `NameIdx` and declaration indices `DeclIdx`, enum classes;
+  `std::to_underlying` (hence C++23) reads the number back, in the
+  low-level code only.
+
+It paid off at once: fitting the code to `Unchecked` caught two flaws,
+one of them an ill-typed constructor that had been accepted. The commits
+that made these changes have the details.

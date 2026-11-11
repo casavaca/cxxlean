@@ -73,7 +73,7 @@ checks compile away in the normal build.
 * **Caches off.** `CXXLEAN_NO_CACHE=1` switches every cache off; no verdict
   may change.
 * **Admitted declarations.** The terms of a declaration reach infer only
-  once it is admitted (design.md §18); `type_of` and the others check
+  once it is admitted (design.md Q1); `type_of` and the others check
   that it is.
 * **Lasting caches.** The fingerprint caches live across declarations, so
   they refuse a node made during one (in every build).

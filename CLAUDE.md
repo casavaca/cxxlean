@@ -22,6 +22,9 @@ in `CLAUDE.local.md`, which is not checked in.
   `binding_domain`, ...), not as `x.a`, `x.b`. Positions appear only in
   the low-level code that moves fields around: the reader, node making,
   instantiate, compaction.
+- A name is a `NameIdx` and a declaration index a `DeclIdx`; expressions
+  and levels are `Idx`. `std::to_underlying` belongs to the same
+  low-level code as positions.
 - A term read from the file is `Unchecked`. It reaches infer, whnf and
   def eq through `check`, or through `type_of` / `value_of` once its
   declaration is admitted; `as_written()` is for comparing, hashing and
