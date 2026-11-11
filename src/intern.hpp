@@ -1,7 +1,10 @@
-// Hash-consing: making a node whose content an earlier node already has
-// returns that earlier node instead of a copy. Then equal content means
-// equal Idx, so every cache keyed by Idx (whnf, def eq, infer) finds a term
-// however many times it is rebuilt, and memory holds each term once.
+// Hash-consing: making a node whose content an earlier made node already
+// has returns that earlier node instead of a copy. So every cache keyed by
+// Idx (whnf, def eq, infer) finds a term however many times it is rebuilt,
+// and memory holds each made term once. A made node can still have the
+// content of one of the export's own nodes, which never enter the index
+// (below): equal content is then two Idx, and def eq finds them equal by
+// comparing them.
 //
 // Interner is the index behind it: from a node's hash to the nodes with that
 // hash, so that Exprs::push and Levels::push can ask "made before?". It

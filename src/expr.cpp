@@ -234,11 +234,15 @@ Idx Exprs::instantiate_lparams(Idx e, const std::vector<NameIdx>& ps, const std:
   const Idx r = instantiate_lparams_go(e);
   if constexpr (kPoison) {
     // The test build checks the shortcut: walking every node, has_param
-    // or not, gives the same term.
+    // or not, gives the same term. The guard turns the shortcut back on
+    // however the walk ends, a TooManyTerms included.
+    struct SkipAgain {
+      bool& skip;
+      ~SkipAgain() { skip = true; }
+    } guard{lp_skip_};
     lp_skip_ = false;
     lp_done_.reset();
     const Idx all = instantiate_lparams_go(e);
-    lp_skip_ = true;
     if (all != r) poison_failed("instantiate_lparams: has_param skipped a universe parameter");
   }
   return r;

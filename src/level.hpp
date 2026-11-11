@@ -51,8 +51,9 @@ class Levels {
   Idx instantiate(Idx l, const std::vector<NameIdx>& ps, const std::vector<Idx>& us);
 
   // --- comparing -------------------------------------------------------------
-  // Same tree, node by node. Different indices can hold the same tree, since
-  // the checker does not share nodes. (The official `operator==`.)
+  // Same tree, node by node. Different indices can hold the same tree: a
+  // level the checker makes is shared with the levels made before it in
+  // the same declaration, not with the export's. (The official `operator==`.)
   bool same(Idx a, Idx b) const;
   // `u+3` is `(u, 3)`; a level that is not a succ is `(l, 0)`.
   std::pair<Idx, uint32_t> to_offset(Idx l) const;
