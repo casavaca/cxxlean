@@ -78,46 +78,45 @@ Idx TypeChecker::infer_const(Idx e, bool infer_only) {
 }
 
 Idx TypeChecker::infer_app(Idx e, bool infer_only) {
-  if (infer_only) {
-    // `f a₁ … aₙ` at once, as the official kernel: walk down the Pis of f's
-    // type, and put the arguments in only when a Pi has to be computed
-    // (ensure_pi), and at the end.
-    const AppArgs args = x_.get_app_args(e);
-    Idx f_type = infer_type_core(x_.get_app_fn(e), true);
-    uint32_t j = 0;  // args[j…i) are not put in yet
-    for (uint32_t i = 0; i < args.size(); ++i) {
-      if (x_.kind(f_type) != ExprKind::Pi) {
-        f_type = ensure_pi(x_.instantiate_rev(f_type, i - j, args.data() + j));
-        j = i;
-      }
-      f_type = x_.binding_body(f_type);
+  // `f a₁ … aₙ` at once, as the official kernel does when only inferring:
+  // walk down the Pis of f's type, and put the arguments in only when a Pi
+  // has to be computed (ensure_pi), and at the end. Checking, each aᵢ must
+  // have the type of its domain, with a₁ … aᵢ₋₁ put in: only the domain is
+  // made, not the rest of the type. (Taking the arguments one at a time,
+  // as the official kernel does when checking, makes the rest of the type
+  // again for every argument: n times for n arguments.)
+  const AppArgs args = x_.get_app_args(e);
+  Idx f_type = infer_type_core(x_.get_app_fn(e), infer_only);
+  uint32_t j = 0;  // args[j…i) are not put in yet
+  for (uint32_t i = 0; i < args.size(); ++i) {
+    if (x_.kind(f_type) != ExprKind::Pi) {
+      f_type = ensure_pi(x_.instantiate_rev(f_type, i - j, args.data() + j));
+      j = i;
     }
-    return x_.instantiate_rev(f_type, static_cast<uint32_t>(args.size()) - j, args.data() + j);
+    if (!infer_only) check_arg(args[i], x_.instantiate_rev(x_.binding_domain(f_type), i - j, args.data() + j));
+    f_type = x_.binding_body(f_type);
   }
-  const Idx f_type = ensure_pi(infer_type_core(x_.app_fn(e), infer_only));
-  if (!infer_only) {
-    // `f a` is well typed when the type of a is the domain of f.
-    const Idx a = x_.app_arg(e);
-    const Idx a_type = infer_type_core(a, false);
-    // `eagerReduce _ a`: compare in eager mode (eager_reduce_).
-    const Idx head = x_.get_app_fn(a);
-    const bool eager = x_.kind(head) == ExprKind::Const && x_.const_name(head) == lit_consts().eager_reduce &&
-                       lit_.eager_reduce != kNone && x_.get_app_args(a).size() == 2;
-    const bool saved = eager_reduce_;
-    eager_reduce_ = saved || eager;
-    bool ok;
-    try {
-      ok = is_def_eq(a_type, x_.binding_domain(f_type));
-    } catch (...) {
-      eager_reduce_ = saved;
-      throw;
-    }
+  return x_.instantiate_rev(f_type, static_cast<uint32_t>(args.size()) - j, args.data() + j);
+}
+
+// `f a` is well typed when the type of a is the domain of f.
+void TypeChecker::check_arg(Idx a, Idx domain) {
+  const Idx a_type = infer_type_core(a, false);
+  // `eagerReduce _ a`: compare in eager mode (eager_reduce_).
+  const Idx head = x_.get_app_fn(a);
+  const bool eager = x_.kind(head) == ExprKind::Const && x_.const_name(head) == lit_consts().eager_reduce &&
+                     lit_.eager_reduce != kNone && x_.get_app_args(a).size() == 2;
+  const bool saved = eager_reduce_;
+  eager_reduce_ = saved || eager;
+  bool ok;
+  try {
+    ok = is_def_eq(a_type, domain);
+  } catch (...) {
     eager_reduce_ = saved;
-    if (!ok) throw KernelError("application type mismatch");
+    throw;
   }
-  // The result type is the codomain with the argument put in for the bound
-  // variable. The argument is closed, as `instantiate` requires.
-  return x_.instantiate(x_.binding_body(f_type), x_.app_arg(e));
+  eager_reduce_ = saved;
+  if (!ok) throw KernelError("application type mismatch");
 }
 
 // A run of binders is opened all at once, as in the official kernel: a

@@ -378,6 +378,25 @@ equation unproved. `tests/eta_test.cpp` has the three cases; on the old
 order it runs into its 30 s limit. Of the 30 corner cases, three change:
 the two above and `eta-struct-major-and`, all now accepted.
 
+## 17. Check an application's arguments in one walk
+
+Checking `f a b c`, infer took one argument at a time, as the official
+kernel does: the type of `f a`, then of `f a b`, each made by putting
+one argument into the rest of f's type. A function with n arguments
+had the rest of its type made n times. When only inferring, the official
+kernel already walks down the Pis once and puts all the arguments in at
+the end (§8); checking now does the same, and for each argument makes
+only its domain, with the arguments before it put in. The checks are the
+same ones, in the same order.
+
+| | before | after |
+|---|---|---|
+| Init | 55.4 | 52.7 |
+| Std | 98.2 | 92.7 |
+| cslib | 562 | 516 |
+
+(Billions of cycles, as in §13.)
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB

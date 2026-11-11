@@ -24,4 +24,6 @@ In the order they happened, one line each, with a rough date:
 "November 2026: we added / learned / decided ...". The commit messages
 have the details.
 
-None yet.
+* November 2026: we decided to check the arguments of `f a b c` in one
+  walk down f's type, instead of one at a time as the official kernel
+  does (design.md §17): 5 to 8% fewer cycles on Init, Std and cslib.

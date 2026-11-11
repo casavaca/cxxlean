@@ -111,6 +111,7 @@ class TypeChecker {
   Idx infer_type_core(Idx e, bool infer_only);
   Idx infer_const(Idx e, bool infer_only);
   Idx infer_app(Idx e, bool infer_only);
+  void check_arg(Idx a, Idx domain);
   Idx infer_lambda(Idx e, bool infer_only);
   Idx infer_pi(Idx e, bool infer_only);
   Idx infer_proj(Idx e, bool infer_only);
