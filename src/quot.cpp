@@ -60,9 +60,8 @@ namespace cxxlean {
 namespace {
 }  // namespace
 
-// The declaration named `name` among the first `n` of the file, or nullptr.
-const Decl* TypeChecker::find_visible(const std::string& name, uint32_t n) const {
-  for (uint32_t i = 0; i < n; ++i)
+const Decl* TypeChecker::find_visible(const std::string& name, DeclIdx before) const {
+  for (uint32_t i = 0; i < std::to_underlying(before); ++i)
     if (ex_.name_to_string(ex_.decls[i].name) == name) return &ex_.decls[i];
   return nullptr;
 }
@@ -70,7 +69,7 @@ const Decl* TypeChecker::find_visible(const std::string& name, uint32_t n) const
 // Eq is the inductive type Lean declares, `Eq.{u} {α : Sort u} : α → α → Prop`
 // with the one constructor `Eq.refl.{u} {α : Sort u} (a : α) : Eq a a`. The
 // official check_eq_type. Eq comes before Quot in the file.
-void TypeChecker::check_eq_type(uint32_t i) {
+void TypeChecker::check_eq_type(DeclIdx i) {
   const Decl* eq = find_visible("Eq", i);
   if (!eq || eq->kind != DeclKind::Induct) throw KernelError("Quot needs the inductive type Eq declared before it");
   if (eq->lparams.size() != 1 || eq->ctors.size() != 1)
@@ -92,8 +91,8 @@ void TypeChecker::check_eq_type(uint32_t i) {
 
 // Declaration i is one of the four constants of section 2: build its type,
 // as the official environment::add_quot does, and compare.
-void TypeChecker::check_quot(uint32_t i) {
-  const Decl& d = ex_.decls[i];
+void TypeChecker::check_quot(DeclIdx i) {
+  const Decl& d = ex_.decl(i);
   const std::string name = ex_.name_to_string(d.name);
   static const char* const kNames[] = {"Quot", "Quot.mk", "Quot.lift", "Quot.ind"};
   const std::string want_name = kNames[static_cast<int>(d.quot)];
@@ -106,7 +105,7 @@ void TypeChecker::check_quot(uint32_t i) {
   // The names the types use: Quot, and Quot.mk for ind. They must be the
   // built-in ones, declared before: a `def Quot := …` of one's own, opened
   // up by delta, would glue nothing, and Quot.sound would prove anything.
-  Idx quot_name = d.name;
+  NameIdx quot_name = d.name;
   if (d.quot != QuotKind::Type) {
     const Decl* q = find_visible("Quot", i);
     if (!q || q->kind != DeclKind::Quot || q->quot != QuotKind::Type)

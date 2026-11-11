@@ -194,7 +194,7 @@ class Exprs {
   uint32_t bvar_idx(Idx e) const { return ex_.exprs[e].a; }
   Idx fvar_id(Idx e) const { return ex_.exprs[e].a; }  // index into the local context
   Idx sort_level(Idx e) const { return ex_.exprs[e].a; }
-  Idx const_name(Idx e) const { return ex_.exprs[e].a; }
+  NameIdx const_name(Idx e) const { return NameIdx{ex_.exprs[e].a}; }
   uint32_t const_num_levels(Idx e) const { return ex_.extra[ex_.exprs[e].b]; }
   Idx app_fn(Idx e) const { return ex_.exprs[e].a; }
   Idx app_arg(Idx e) const { return ex_.exprs[e].b; }
@@ -207,7 +207,7 @@ class Exprs {
   Idx let_value(Idx e) const { return ex_.extra[ex_.exprs[e].b]; }
   Idx let_body(Idx e) const { return ex_.extra[ex_.exprs[e].b + 1]; }
   // `p.1` of a structure S is Proj with sname = S, idx = 0, expr = p.
-  Idx proj_sname(Idx e) const { return ex_.extra[ex_.exprs[e].b]; }
+  NameIdx proj_sname(Idx e) const { return NameIdx{ex_.extra[ex_.exprs[e].b]}; }
   uint32_t proj_idx(Idx e) const { return ex_.extra[ex_.exprs[e].b + 1]; }
   Idx proj_expr(Idx e) const { return ex_.exprs[e].a; }
   // The digits of a NatLit, or the text of a StrLit.
@@ -244,10 +244,10 @@ class Exprs {
   Idx bvar(uint32_t i);
   Idx fvar(Idx id);
   Idx sort(Idx level);
-  Idx constant(Idx name, const std::vector<Idx>& levels);
+  Idx constant(NameIdx name, const std::vector<Idx>& levels);
   Idx app(Idx f, Idx arg);
   Idx binder(ExprKind kind, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
-  Idx proj(Idx sname, uint32_t idx, Idx e);
+  Idx proj(NameIdx sname, uint32_t idx, Idx e);
   Idx let(Idx type, Idx value, Idx body);
   Idx nat_lit(const std::string& digits);  // a Nat literal, in decimal
 
@@ -380,7 +380,7 @@ class Exprs {
   // `e` with each universe parameter `ps[i]` replaced by `us[i]`, in every
   // Sort and every Const inside it. This is what using `List.{0}` does to the
   // type of `List.{u}`.
-  Idx instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vector<Idx>& us, Levels& lv);
+  Idx instantiate_lparams(Idx e, const std::vector<NameIdx>& ps, const std::vector<Idx>& us, Levels& lv);
 
  private:
   // The walks of instantiate, abstract and instantiate_lparams, with what
@@ -392,7 +392,8 @@ class Exprs {
   uint32_t inst_n_ = 0;
   uint32_t abs_n_ = 0;
   IdxMap abs_pos_;  // abstract: local id -> its position in the list
-  const std::vector<Idx>*lp_ps_ = nullptr, *lp_us_ = nullptr;
+  const std::vector<NameIdx>* lp_ps_ = nullptr;
+  const std::vector<Idx>* lp_us_ = nullptr;
   bool lp_skip_ = true;  // skip the terms without a parameter (has_param)
   Levels* lp_lv_ = nullptr;
   IdxMap inst_done_, abs_done_, lp_done_;

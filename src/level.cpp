@@ -20,20 +20,20 @@ Idx Levels::push(LevelNode n) {
 Idx Levels::succ(Idx l) { return push({LevelKind::Succ, l}); }
 Idx Levels::max(Idx l, Idx r) { return push({LevelKind::Max, l, r}); }
 Idx Levels::imax(Idx l, Idx r) { return push({LevelKind::IMax, l, r}); }
-Idx Levels::param(Idx name) { return push({LevelKind::Param, name}); }
+Idx Levels::param(NameIdx name) { return push({LevelKind::Param, std::to_underlying(name)}); }
 
 Idx Levels::succ(Idx l, uint32_t k) {
   for (; k > 0; --k) l = succ(l);
   return l;
 }
 
-Idx Levels::instantiate(Idx l, const std::vector<Idx>& ps, const std::vector<Idx>& us) {
+Idx Levels::instantiate(Idx l, const std::vector<NameIdx>& ps, const std::vector<Idx>& us) {
   const LevelNode n = ex_.levels[l];
   switch (n.kind) {
     case LevelKind::Zero: return l;
     case LevelKind::Param:
       for (size_t i = 0; i < ps.size(); ++i)
-        if (ps[i] == n.a) return us[i];
+        if (ps[i] == NameIdx{n.a}) return us[i];
       return l;  // not a parameter of this constant; checking it is not our job here
     case LevelKind::Succ: {
       Idx a = instantiate(n.a, ps, us);

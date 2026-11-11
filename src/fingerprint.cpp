@@ -61,11 +61,11 @@ constexpr uint32_t kNoBlock = UINT32_MAX;
 
 // Position of declaration d in its block: types, then constructors, then
 // recursors.
-uint32_t TypeChecker::member_index(uint32_t d) const {
-  const InductBlock& b = ex_.blocks[ex_.decls[d].block];
+uint32_t TypeChecker::member_index(DeclIdx d) const {
+  const InductBlock& b = ex_.blocks[ex_.decl(d).block];
   uint32_t k = 0;
   for (const auto* part : {&b.types, &b.ctors, &b.recs})
-    for (uint32_t m : *part) {
+    for (DeclIdx m : *part) {
       if (m == d) return k;
       ++k;
     }
@@ -82,18 +82,18 @@ Hash TypeChecker::level_fp(Idx l) {
     case LevelKind::Succ: h.tag("succ").hash(level_fp(n.a)); break;
     case LevelKind::Max: h.tag("max").hash(level_fp(n.a)).hash(level_fp(n.b)); break;
     case LevelKind::IMax: h.tag("imax").hash(level_fp(n.a)).hash(level_fp(n.b)); break;
-    case LevelKind::Param: h.tag("param").str(ex_.name_to_string(n.a)); break;
+    case LevelKind::Param: h.tag("param").str(ex_.name_to_string(lv_.param_name(l))); break;
   }
   return level_fp_[l] = h.done();
 }
 
 // A reference to the constant `name`: its fingerprint, or its position when
 // it is a member of `block`, the block being hashed.
-void TypeChecker::ref_fp(Hasher& h, Idx name, uint32_t block) {
+void TypeChecker::ref_fp(Hasher& h, NameIdx name, uint32_t block) {
   auto it = ex_.decl_by_name.find(name);
   if (it == ex_.decl_by_name.end()) {
     h.tag("unknown").str(ex_.name_to_string(name));
-  } else if (block != kNoBlock && ex_.decls[it->second].block == block) {
+  } else if (block != kNoBlock && ex_.decl(it->second).block == block) {
     h.tag("self").num(member_index(it->second));
   } else {
     h.tag("decl").hash(decl_fingerprint(it->second));
@@ -112,7 +112,7 @@ Hash TypeChecker::expr_fp(Idx e, uint32_t block) {
     case ExprKind::Sort: h.tag("sort").hash(level_fp(n.a)); break;
     case ExprKind::Const: {
       h.tag("const");
-      ref_fp(h, n.a, block);
+      ref_fp(h, x_.const_name(e), block);
       const std::vector<Idx> ls = x_.const_levels(e);
       h.num(ls.size());
       for (Idx l : ls) h.hash(level_fp(l));
@@ -140,7 +140,7 @@ Hash TypeChecker::expr_fp(Idx e, uint32_t block) {
 // The names and universe parameters of a declaration.
 void TypeChecker::header_fp(Hasher& h, const Decl& d) {
   h.str(ex_.name_to_string(d.name)).num(d.lparams.size());
-  for (Idx p : d.lparams) h.str(ex_.name_to_string(p));
+  for (NameIdx p : d.lparams) h.str(ex_.name_to_string(p));
 }
 
 Hash TypeChecker::block_fp(uint32_t b) {
@@ -148,27 +148,27 @@ Hash TypeChecker::block_fp(uint32_t b) {
   const InductBlock& blk = ex_.blocks[b];
   Hasher h;
   h.tag("block");
-  auto member = [&](Idx name) {  // a member of this block, by name
+  auto member = [&](NameIdx name) {  // a member of this block, by name
     auto it = ex_.decl_by_name.find(name);
     h.num(it == ex_.decl_by_name.end() ? UINT32_MAX : member_index(it->second));
   };
-  for (uint32_t t : blk.types) {
-    const Decl& d = ex_.decls[t];
+  for (DeclIdx t : blk.types) {
+    const Decl& d = ex_.decl(t);
     h.tag("type");
     header_fp(h, d);
     h.hash(expr_fp(d.type.as_written(), b)).num(d.num_params).num(d.num_indices).num(d.ctors.size());
-    for (Idx c : d.ctors) member(c);
+    for (NameIdx c : d.ctors) member(c);
   }
-  for (uint32_t c : blk.ctors) {
-    const Decl& d = ex_.decls[c];
+  for (DeclIdx c : blk.ctors) {
+    const Decl& d = ex_.decl(c);
     h.tag("ctor");
     header_fp(h, d);
     h.hash(expr_fp(d.type.as_written(), b));
     member(d.induct);
     h.num(d.cidx).num(d.num_params).num(d.num_fields);
   }
-  for (uint32_t r : blk.recs) {
-    const Decl& d = ex_.decls[r];
+  for (DeclIdx r : blk.recs) {
+    const Decl& d = ex_.decl(r);
     h.tag("rec");
     header_fp(h, d);
     h.hash(expr_fp(d.type.as_written(), b)).num(d.num_params).num(d.num_indices).num(d.num_motives).num(d.num_minors);
@@ -181,21 +181,22 @@ Hash TypeChecker::block_fp(uint32_t b) {
   return block_fp_[b] = h.done();
 }
 
-Hash TypeChecker::decl_fingerprint(uint32_t i) {
+Hash TypeChecker::decl_fingerprint(DeclIdx di) {
   if (fp_state_.size() < ex_.decls.size()) {
     fp_state_.resize(ex_.decls.size(), 0);
     fp_.resize(ex_.decls.size());
   }
+  const uint32_t i = std::to_underlying(di);
   if (fp_state_[i] == 2) return fp_[i];
   // A declaration that reaches itself through others: not Lean's.
   if (fp_state_[i] == 1) return sha256("a cycle");
   fp_state_[i] = 1;
-  const Decl& d = ex_.decls[i];
+  const Decl& d = ex_.decl(di);
   Hasher h;
   switch (d.kind) {
     case DeclKind::Induct:
     case DeclKind::Ctor:
-    case DeclKind::Rec: h.tag("member").hash(block_fp(d.block)).num(member_index(i)); break;
+    case DeclKind::Rec: h.tag("member").hash(block_fp(d.block)).num(member_index(di)); break;
     case DeclKind::Axiom:
       h.tag("axiom");
       header_fp(h, d);

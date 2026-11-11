@@ -83,7 +83,7 @@ class TypeChecker {
   // Checks declaration i of the export, as the official kernel's
   // environment::add_* does. Throws KernelError when it is wrong, and
   // NotImplemented when it needs something not written yet. See decl.cpp.
-  void check_decl(uint32_t i);
+  void check_decl(DeclIdx i);
 
   // `e` computed at its head until no rule applies (weak head normal form).
   // See whnf.cpp.
@@ -95,26 +95,26 @@ class TypeChecker {
 
   // The fingerprint of declaration i: a hash of everything it means,
   // including what it uses. See fingerprint.cpp.
-  Hash decl_fingerprint(uint32_t i);
+  Hash decl_fingerprint(DeclIdx i);
 
   // Diagnostics, as the official kernel's `diagnostics` option: when set,
   // counts each delta unfolding of a constant and each recursor or Quot
   // reduction, by name, into *counts.
-  void count_unfolds(std::unordered_map<Idx, uint64_t>* counts) { unfold_counts_ = counts; }
+  void count_unfolds(std::unordered_map<NameIdx, uint64_t>* counts) { unfold_counts_ = counts; }
 
   Exprs& exprs() { return x_; }
   Levels& levels() { return lv_; }
 
  private:
   // The declaration with this name, or nullptr.
-  const Decl* find_decl(Idx name) const {
+  const Decl* find_decl(NameIdx name) const {
     auto it = ex_.decl_by_name.find(name);
-    return it == ex_.decl_by_name.end() ? nullptr : &ex_.decls[it->second];
+    return it == ex_.decl_by_name.end() ? nullptr : &ex_.decl(it->second);
   }
   // A declaration the one being checked may refer to: one before it in the
   // file, as the official kernel adds them to its environment one at a time
   // (check_decl, and check_inductive for a block's own types).
-  bool admitted(const Decl& d) const { return static_cast<uint32_t>(&d - ex_.decls.data()) < visible_; }
+  bool admitted(const Decl& d) const { return std::to_underlying(ex_.index_of(d)) < visible_; }
   // The terms of an admitted declaration. The kernel checked them before
   // admitting it (or, for a recursor or Quot, built their equals and
   // compared), so infer, whnf and def eq may use them. The test build checks
@@ -148,7 +148,7 @@ class TypeChecker {
   // Every universe parameter in `l` is one the declaration declares.
   void check_level(Idx l) const;
 
-  void check_decl_core(uint32_t i);
+  void check_decl_core(DeclIdx i);
   static constexpr size_t kMaxDeclTerms = size_t{1} << 26;
 
   // collect.cpp: dropping, in the middle of a long computation, the terms
@@ -174,17 +174,18 @@ class TypeChecker {
   // literal.cpp: Nat and String literals.
   struct LitConsts {
     bool found = false;
-    Idx nat = kNone, zero = kNone, succ = kNone, string = kNone, of_list = kNone, chr = kNone, of_nat = kNone,
-        list = kNone, nil = kNone, cons = kNone;
+    static constexpr NameIdx kNo = NameIdx::None;
+    NameIdx nat = kNo, zero = kNo, succ = kNo, string = kNo, of_list = kNo, chr = kNo, of_nat = kNo, list = kNo,
+            nil = kNo, cons = kNo;
     int nat_ok = 0, string_ok = 0;  // shape checked: 0 not yet, 1 fine, 2 not the usual one
-    Idx bool_true = kNone, bool_false = kNone;
-    Idx eager_reduce = kNone;  // eagerReduce, a hint (infer_app)
-    Idx ops[kNumGmpOps] = {};      // the names of kGmpOps (kNone if absent)
+    NameIdx bool_true = kNo, bool_false = kNo;
+    NameIdx eager_reduce = kNo;  // eagerReduce, a hint (infer_app)
+    NameIdx ops[kNumGmpOps] = {};  // the names of kGmpOps (None if absent)
     int trusted[kNumGmpOps] = {};  // fingerprint checked: 0 not yet, 1 Lean's own, 2 not
   };
   bool gmp_trusted(int op);
   const LitConsts& lit_consts();
-  const Decl* visible_decl(Idx name) const;
+  const Decl* visible_decl(NameIdx name) const;
   void check_nat_type();
   void check_string_type();
   Idx infer_lit(Idx e);
@@ -205,11 +206,11 @@ class TypeChecker {
   void count_lit_step();
 
   // fingerprint.cpp.
-  uint32_t member_index(uint32_t d) const;
+  uint32_t member_index(DeclIdx d) const;
   Hash level_fp(Idx l);
   Hash expr_fp(Idx e, uint32_t block);
   Hash block_fp(uint32_t b);
-  void ref_fp(struct Hasher& h, Idx name, uint32_t block);
+  void ref_fp(struct Hasher& h, NameIdx name, uint32_t block);
   void header_fp(struct Hasher& h, const Decl& d);
   std::vector<uint8_t> fp_state_;  // 0 not yet, 1 being computed, 2 done
   std::vector<Hash> fp_;
@@ -225,9 +226,10 @@ class TypeChecker {
   }
 
   // quot.cpp: the four built-in constants of quotient types.
-  void check_quot(uint32_t i);
-  void check_eq_type(uint32_t i);
-  const Decl* find_visible(const std::string& name, uint32_t n) const;
+  void check_quot(DeclIdx i);
+  void check_eq_type(DeclIdx i);
+  // The declaration with this name among those before `before`.
+  const Decl* find_visible(const std::string& name, DeclIdx before) const;
 
   // The level `u` of a type that must be a Sort, and the Pi node of a type
   // that must be a function type. Both are the official kernel's names. `t`
@@ -241,14 +243,14 @@ class TypeChecker {
   // definitions; def eq uses that to stay lazy.
   Idx whnf_core(Idx e, bool cheap_proj = false);
   Idx reduce_proj(Idx e, bool cheap_proj);
-  Idx reduce_proj_core(Idx c, Idx sname, uint32_t idx);
+  Idx reduce_proj_core(Idx c, NameIdx sname, uint32_t idx);
   Idx reduce_recursor(Idx e);
   Idx inductive_reduce_rec(Idx e);
   Idx quot_reduce_rec(Idx e);
-  Idx to_cnstr_when_K(const Decl& rec, Idx induct, Idx e);
-  Idx major_induct(const Decl& rec);
-  std::unordered_map<Idx, Idx> major_induct_;  // per recursor name; only names, so never reclaimed
-  Idx to_cnstr_when_structure(const Decl& rec, Idx induct, Idx e);
+  Idx to_cnstr_when_K(const Decl& rec, NameIdx induct, Idx e);
+  NameIdx major_induct(const Decl& rec);
+  std::unordered_map<NameIdx, NameIdx> major_induct_;  // per recursor; only names, so never reclaimed
+  Idx to_cnstr_when_structure(const Decl& rec, NameIdx induct, Idx e);
   const Decl* is_delta(Idx e) const;
   Idx unfold_definition(Idx e);
   Idx instantiate_value_lparams(const Decl& d, Idx c);
@@ -275,7 +277,7 @@ class TypeChecker {
   LBool lazy_delta_reduction(Idx& t, Idx& s);
   Step lazy_delta_reduction_step(Idx& t, Idx& s);
   Idx try_unfold_proj_app(Idx e);
-  bool lazy_delta_proj_reduction(Idx& t, Idx& s, Idx sname, uint32_t idx);
+  bool lazy_delta_proj_reduction(Idx& t, Idx& s, NameIdx sname, uint32_t idx);
 
   Export& ex_;
   Levels lv_;
@@ -289,8 +291,8 @@ class TypeChecker {
   bool eager_reduce_ = false;
   bool is_bool_true(Idx e) { return x_.kind(e) == ExprKind::Const && x_.const_name(e) == lit_consts().bool_true; }
 
-  std::unordered_map<Idx, uint64_t>* unfold_counts_ = nullptr;
-  void record_unfold(Idx name) {
+  std::unordered_map<NameIdx, uint64_t>* unfold_counts_ = nullptr;
+  void record_unfold(NameIdx name) {
     if (unfold_counts_) ++(*unfold_counts_)[name];
   }
 
@@ -298,7 +300,7 @@ class TypeChecker {
   // parameters, its safety, and how many declarations it may refer to (those
   // before it in the file). Before the first check_decl, all of them: the
   // unit tests build declarations by hand and use them directly.
-  const std::vector<Idx>* lparams_ = nullptr;
+  const std::vector<NameIdx>* lparams_ = nullptr;
   Safety safety_ = Safety::Safe;
   uint32_t visible_ = UINT32_MAX;
 

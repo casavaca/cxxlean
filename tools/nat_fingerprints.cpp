@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "%s: not in the file\n", op);
       return 1;
     }
-    std::printf("{\"%s\", \"%s\", \"%s\"},\n", op, ex.lean_version.c_str(), to_hex(tc.decl_fingerprint(found)).c_str());
+    std::printf("{\"%s\", \"%s\", \"%s\"},\n", op, ex.lean_version.c_str(), to_hex(tc.decl_fingerprint(DeclIdx{found})).c_str());
   }
   return 0;
 }

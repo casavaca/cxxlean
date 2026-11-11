@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
            [](Export& ex) { ++decl(ex, "U.rec").num_motives; });
   rejected("Tree's block without Tree.rec_1", "no recursor for Tree.rec_1", [](Export& ex) {
     InductBlock& b = ex.blocks[decl(ex, "Tree").block];
-    std::erase_if(b.recs, [&](uint32_t r) { return ex.name_to_string(ex.decls[r].name) == "Tree.rec_1"; });
+    std::erase_if(b.recs, [&](DeclIdx r) { return ex.name_to_string(ex.decl(r).name) == "Tree.rec_1"; });
   });
   rejected("Tree claiming two nested occurrences", "numNested",
            [](Export& ex) { decl(ex, "Tree").num_nested = 2; });

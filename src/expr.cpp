@@ -74,12 +74,12 @@ Idx Exprs::push_with_extra(ExprNode n, std::initializer_list<Idx> fields) {
   return r;
 }
 
-Idx Exprs::constant(Idx name, const std::vector<Idx>& levels) {
+Idx Exprs::constant(NameIdx name, const std::vector<Idx>& levels) {
   const size_t before = ex_.exprs.size();
   const Idx first = static_cast<Idx>(ex_.extra.size());
   ex_.extra.push_back(static_cast<Idx>(levels.size()));
   ex_.extra.insert(ex_.extra.end(), levels.begin(), levels.end());
-  const Idx r = push({.kind = ExprKind::Const, .a = name, .b = first});
+  const Idx r = push({.kind = ExprKind::Const, .a = std::to_underlying(name), .b = first});
   if (ex_.exprs.size() == before) ex_.extra.resize(first);  // an earlier node has these levels
   return r;
 }
@@ -90,8 +90,8 @@ Idx Exprs::binder(ExprKind kind, Idx type, Idx body, BinderInfo bi) {
   return push({.kind = kind, .bi = bi, .a = type, .b = body});
 }
 
-Idx Exprs::proj(Idx sname, uint32_t idx, Idx e) {
-  return push_with_extra({.kind = ExprKind::Proj, .a = e}, {sname, idx});
+Idx Exprs::proj(NameIdx sname, uint32_t idx, Idx e) {
+  return push_with_extra({.kind = ExprKind::Proj, .a = e}, {std::to_underlying(sname), idx});
 }
 
 Idx Exprs::let(Idx type, Idx value, Idx body) {
@@ -222,7 +222,7 @@ Idx Exprs::abstract_go(Idx e, uint32_t depth) {
   return r;
 }
 
-Idx Exprs::instantiate_lparams(Idx e, const std::vector<Idx>& ps, const std::vector<Idx>& us,
+Idx Exprs::instantiate_lparams(Idx e, const std::vector<NameIdx>& ps, const std::vector<Idx>& us,
                                Levels& lv) {
   if (ps.empty()) return e;
   // Universe parameters are not bound by binders, so there is no depth here,
@@ -248,7 +248,8 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
   if ((!kPoison || lp_skip_) && !has_param(e)) return e;  // no parameter inside: nothing to set
   if (const Idx* r = lp_done_.find(e)) return *r;
   ExprNode n = ex_.exprs[e];
-  const std::vector<Idx>&ps = *lp_ps_, &us = *lp_us_;
+  const std::vector<NameIdx>& ps = *lp_ps_;
+  const std::vector<Idx>& us = *lp_us_;
   Idx r = e;  // a node is copied only when something under it changed
   switch (n.kind) {
     case ExprKind::Sort:
@@ -262,7 +263,7 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
         changed |= m != l;
         l = m;
       }
-      if (changed) r = constant(n.a, levels);
+      if (changed) r = constant(const_name(e), levels);
       break;
     }
     case ExprKind::App: {
@@ -514,7 +515,7 @@ uint32_t Exprs::struct_hash(Idx e) {
     case ExprKind::Let:
       h = mix(mix(mix(h, struct_hash(let_type(e))), struct_hash(let_value(e))), struct_hash(let_body(e)));
       break;
-    case ExprKind::Proj: h = mix(mix(mix(h, proj_sname(e)), proj_idx(e)), struct_hash(proj_expr(e))); break;
+    case ExprKind::Proj: h = mix(mix(mix(h, std::to_underlying(proj_sname(e))), proj_idx(e)), struct_hash(proj_expr(e))); break;
     case ExprKind::NatLit:
     case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(lit_value(e))); break;
     case ExprKind::MData: h = struct_hash(n.a); break;

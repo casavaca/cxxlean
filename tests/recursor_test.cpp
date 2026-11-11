@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
   // --- which recursor ----------------------------------------------------------
   rejected("Ev's block without Od.rec", "no recursor for Od", [](Export& ex) {
     InductBlock& b = ex.blocks[decl(ex, "Ev").block];
-    std::erase_if(b.recs, [&](uint32_t r) { return ex.name_to_string(ex.decls[r].name) == "Od.rec"; });
+    std::erase_if(b.recs, [&](DeclIdx r) { return ex.name_to_string(ex.decl(r).name) == "Od.rec"; });
   });
 
   // --- iota (whnf.cpp) --------------------------------------------------------
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
     Exprs x(ex);
     Decl& mk = decl(ex, "Wrap.mk");
     Decl& rec = decl(ex, "Wrap.rec");
-    const Idx wrap_name = decl(ex, "Wrap").name;
+    const NameIdx wrap_name = decl(ex, "Wrap").name;
     const Idx wrap = x.constant(wrap_name, {});
     const Idx my_nat = x.binding_domain(mk.type.as_written());
     const Idx field = x.app(x.binder(ExprKind::Lam, x.arrow(wrap, my_nat), my_nat, BinderInfo::Default),

@@ -35,7 +35,7 @@ struct Failure {
 
 struct NameKey {
   NameKind kind;
-  Idx pre;
+  NameIdx pre;
   uint64_t payload;
   bool operator==(const NameKey&) const = default;
 };
@@ -43,7 +43,7 @@ struct NameKey {
 struct NameKeyHash {
   size_t operator()(const NameKey& k) const {
     uint64_t h = static_cast<uint64_t>(k.kind) * 0x9E3779B97F4A7C15ull;
-    h ^= k.pre + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+    h ^= std::to_underlying(k.pre) + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
     h ^= k.payload + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
     return static_cast<size_t>(h);
   }
@@ -53,7 +53,7 @@ class Reader {
  public:
   explicit Reader(Export& out) : ex_(out) {
     ex_.names.push_back(NameNode{});  // canonical 0 = anonymous
-    name_remap_.push_back(0);         // export id 0 = anonymous
+    name_remap_.push_back(NameIdx::Anonymous);  // export id 0
     ex_.levels.push_back(LevelNode{});  // export id 0 = zero
     level_defined_.push_back(1);
   }
@@ -126,8 +126,8 @@ class Reader {
     defined.resize(id + 1, 0);
   }
 
-  Idx name_ref(uint64_t id) {
-    if (id >= name_remap_.size() || name_remap_[id] == kNone)
+  NameIdx name_ref(uint64_t id) {
+    if (id >= name_remap_.size() || name_remap_[id] == NameIdx::None)
       reject("undefined name index " + std::to_string(id));
     return name_remap_[id];
   }
@@ -144,11 +144,11 @@ class Reader {
     return static_cast<Idx>(id);
   }
 
-  Idx name_field(Ref obj, const char* key) { return name_ref(u64(field(obj, key), key)); }
+  NameIdx name_field(Ref obj, const char* key) { return name_ref(u64(field(obj, key), key)); }
   Idx expr_field(Ref obj, const char* key) { return expr_ref(u64(field(obj, key), key)); }
 
-  std::vector<Idx> name_list(Ref obj, const char* key, bool required = true) {
-    std::vector<Idx> out;
+  std::vector<NameIdx> name_list(Ref obj, const char* key, bool required = true) {
+    std::vector<NameIdx> out;
     Ref arr = obj.get(key);
     if (!arr) {
       if (required) reject(std::string("missing field '") + key + "'");
@@ -180,13 +180,13 @@ class Reader {
       reject("name record is neither str nor num");
     }
     if (id < name_remap_.size()) {
-      if (name_remap_[id] != kNone) reject("name index " + std::to_string(id) + " defined twice");
+      if (name_remap_[id] != NameIdx::None) reject("name index " + std::to_string(id) + " defined twice");
     } else {
       if (id - name_remap_.size() > kMaxGap)
         decline("name index " + std::to_string(id) + " skips too far ahead");
-      name_remap_.resize(id + 1, kNone);
+      name_remap_.resize(id + 1, NameIdx::None);
     }
-    auto [it, fresh] = name_ids_.try_emplace(key, static_cast<Idx>(ex_.names.size()));
+    auto [it, fresh] = name_ids_.try_emplace(key, NameIdx{static_cast<uint32_t>(ex_.names.size())});
     if (fresh) ex_.names.push_back(NameNode{key.kind, key.pre, key.payload});
     name_remap_[id] = it->second;
   }
@@ -210,7 +210,7 @@ class Reader {
       pair(r);
     } else if (Ref r = root.get("param")) {
       node.kind = LevelKind::Param;
-      node.a = name_ref(u64(r, "param"));
+      node.a = std::to_underlying(name_ref(u64(r, "param")));
     } else {
       reject("unknown level record");
     }
@@ -245,7 +245,7 @@ class Reader {
       node.a = level_ref(u64(r, "sort"));
     } else if (Ref r = root.get("const")) {
       node.kind = ExprKind::Const;
-      node.a = name_field(r, "name");
+      node.a = std::to_underlying(name_field(r, "name"));
       Ref us = field(r, "us");
       if (!us.is(Kind::Array)) reject("field 'us' is not an array");
       node.b = static_cast<Idx>(ex_.extra.size());
@@ -268,10 +268,11 @@ class Reader {
       ex_.extra.push_back(body);
     } else if (Ref r = root.get("proj")) {
       node.kind = ExprKind::Proj;
-      const Idx sname = name_field(r, "typeName"), idx = u32(field(r, "idx"), "idx");
+      const NameIdx sname = name_field(r, "typeName");
+      const uint32_t idx = u32(field(r, "idx"), "idx");
       node.a = expr_field(r, "struct");
       node.b = static_cast<Idx>(ex_.extra.size());
-      ex_.extra.push_back(sname);
+      ex_.extra.push_back(std::to_underlying(sname));
       ex_.extra.push_back(idx);
     } else if (Ref r = root.get("natVal")) {
       auto s = r.as_str();
@@ -301,8 +302,8 @@ class Reader {
 
   // --- declarations ----------------------------------------------------------
 
-  uint32_t add_decl(Decl d) {
-    uint32_t i = static_cast<uint32_t>(ex_.decls.size());
+  DeclIdx add_decl(Decl d) {
+    const DeclIdx i{static_cast<uint32_t>(ex_.decls.size())};
     auto [it, fresh] = ex_.decl_by_name.try_emplace(d.name, i);
     if (!fresh) reject("duplicate declaration " + ex_.name_to_string(d.name));
     ex_.decls.push_back(std::move(d));
@@ -433,8 +434,8 @@ class Reader {
   }
 
   Export& ex_;
-  std::vector<Idx> name_remap_;  // export id -> canonical name id
-  std::unordered_map<NameKey, Idx, NameKeyHash> name_ids_;
+  std::vector<NameIdx> name_remap_;  // export id -> ours
+  std::unordered_map<NameKey, NameIdx, NameKeyHash> name_ids_;
   std::unordered_map<std::string, uint32_t> string_ids_;
   std::vector<uint8_t> level_defined_;
   std::vector<uint8_t> expr_defined_;
@@ -442,15 +443,15 @@ class Reader {
 
 }  // namespace
 
-std::string Export::name_to_string(Idx name) const {
-  if (name == kNone || name >= names.size()) return "<invalid name>";
-  std::vector<Idx> parts;
-  for (Idx n = name; n != 0; n = names[n].pre) parts.push_back(n);
+std::string Export::name_to_string(NameIdx name) const {
+  if (std::to_underlying(name) >= names.size()) return "<invalid name>";
+  std::vector<NameIdx> parts;
+  for (NameIdx n = name; n != NameIdx::Anonymous; n = this->name(n).pre) parts.push_back(n);
   if (parts.empty()) return "[anonymous]";
   std::string out;
   for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
     if (!out.empty()) out += '.';
-    const NameNode& node = names[*it];
+    const NameNode& node = this->name(*it);
     if (node.kind == NameKind::Str)
       out += strings[node.payload];
     else

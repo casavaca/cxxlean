@@ -40,11 +40,11 @@ int main() {
 
   auto mk_name = [&](const char* s) {
     ex.strings.push_back(s);
-    ex.names.push_back(NameNode{NameKind::Str, 0, ex.strings.size() - 1});
-    return static_cast<Idx>(ex.names.size() - 1);
+    ex.names.push_back(NameNode{NameKind::Str, NameIdx::Anonymous, ex.strings.size() - 1});
+    return NameIdx{static_cast<uint32_t>(ex.names.size() - 1)};
   };
   auto add_decl = [&](Decl d) {
-    const uint32_t i = static_cast<uint32_t>(ex.decls.size());
+    const DeclIdx i{static_cast<uint32_t>(ex.decls.size())};
     ex.decl_by_name[d.name] = i;
     ex.decls.push_back(std::move(d));
     return i;
@@ -58,8 +58,8 @@ int main() {
   const Idx Nat = x.constant(nat.name, {});
 
   // A universe parameter u.
-  const Idx u_name = mk_name("u");
-  ex.levels.push_back(LevelNode{LevelKind::Param, u_name});
+  const NameIdx u_name = mk_name("u");
+  ex.levels.push_back(LevelNode{LevelKind::Param, std::to_underlying(u_name)});
   const Idx u = static_cast<Idx>(ex.levels.size() - 1);
 
   // A constructor: its type, built from the Consts of the block's types
@@ -73,7 +73,7 @@ int main() {
   struct Ty {
     Idx type;
     uint32_t nparams, nindices;
-    std::vector<Idx> lparams = {};
+    std::vector<NameIdx> lparams = {};
     std::vector<Ctor> ctors = {};
   };
   std::vector<Idx> last;  // the Consts of the last block's types
@@ -98,8 +98,8 @@ int main() {
     last.clear();
     for (size_t t = 0; t < tys.size(); ++t) {
       std::vector<Idx> ls;
-      for (Idx p : tys[t].lparams) ls.push_back(lv.param(p));
-      last.push_back(x.constant(ex.decls[b.types[t]].name, ls));
+      for (NameIdx p : tys[t].lparams) ls.push_back(lv.param(p));
+      last.push_back(x.constant(ex.decl(b.types[t]).name, ls));
     }
     for (size_t t = 0; t < tys.size(); ++t) {
       for (uint32_t c = 0; c < tys[t].ctors.size(); ++c) {
@@ -108,14 +108,14 @@ int main() {
         d.name = mk_name("I.mk");
         d.lparams = tys[t].lparams;
         d.type = Unchecked(tys[t].ctors[c].type(last));
-        d.induct = ex.decls[b.types[t]].name;
+        d.induct = ex.decl(b.types[t]).name;
         d.cidx = c;
         d.num_params = tys[t].nparams;
         d.num_fields = tys[t].ctors[c].nfields;
         d.block = block;
-        const uint32_t i = add_decl(d);
+        const DeclIdx i = add_decl(d);
         b.ctors.push_back(i);
-        ex.decls[b.types[t]].ctors.push_back(d.name);
+        ex.decl(b.types[t]).ctors.push_back(d.name);
       }
     }
     ex.blocks.push_back(b);

@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
       for (uint32_t i = 0; i < ex.decls.size(); ++i) {
         const std::string name = ex.name_to_string(ex.decls[i].name);
         try {
-          tc.check_decl(i);
+          tc.check_decl(cxxlean::DeclIdx{i});
         } catch (const cxxlean::KernelError& e) {
           verdict = cxxlean::Verdict::Reject;
           msg = name + ": " + e.what();

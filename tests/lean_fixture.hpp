@@ -46,7 +46,7 @@ std::string verdict(const std::function<void(Export&)>& spoil) {
   TypeChecker tc(ex);
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
     try {
-      tc.check_decl(i);
+      tc.check_decl(DeclIdx{i});
     } catch (const KernelError& e) {
       return e.what();
     } catch (const NotImplemented& e) {
@@ -79,7 +79,7 @@ struct Outcome {
   TypeChecker tc(ex);
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
     try {
-      tc.check_decl(i);
+      tc.check_decl(DeclIdx{i});
     } catch (const KernelError& e) {
       o.error = e.what();
       return o;

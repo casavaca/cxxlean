@@ -90,19 +90,19 @@ int main() {
 
   // Const: a declaration `Id.{u} : Sort u → Sort u`, used as `Id.{0}`.
   ex.strings.push_back("Id");
-  ex.names.push_back(NameNode{NameKind::Str, 0, 0});
-  const Idx id_name = 1;
+  ex.names.push_back(NameNode{NameKind::Str, NameIdx::Anonymous, 0});
+  const NameIdx id_name{1};
   ex.strings.push_back("u");
-  ex.names.push_back(NameNode{NameKind::Str, 0, 1});
-  const Idx u_name = 2;
-  ex.levels.push_back(LevelNode{LevelKind::Param, u_name});
+  ex.names.push_back(NameNode{NameKind::Str, NameIdx::Anonymous, 1});
+  const NameIdx u_name{2};
+  ex.levels.push_back(LevelNode{LevelKind::Param, std::to_underlying(u_name)});
   const Idx u = static_cast<Idx>(ex.levels.size() - 1);
   Decl d;
   d.name = id_name;
   d.lparams = {u_name};
   d.type = Unchecked(pi(x.sort(u), x.sort(u)));
   ex.decls.push_back(d);
-  ex.decl_by_name[id_name] = 0;
+  ex.decl_by_name[id_name] = DeclIdx{0};
   check(same(ex, tc.infer(x.constant(id_name, {Levels::zero()})), pi(prop, prop)),
         "Id.{0} : Prop → Prop");
   check(throws<KernelError>([&] { tc.infer(x.constant(id_name, {})); }), "Id with no levels is rejected");
@@ -111,17 +111,17 @@ int main() {
   check(throws<KernelError>([&] { tc.infer(x.bvar(0)); }), "a loose bvar is rejected");
 
   // --- whnf ----------------------------------------------------------------
-  auto add_decl = [&](const char* s, DeclKind kind, std::vector<Idx> lparams, Idx type, Idx value) {
+  auto add_decl = [&](const char* s, DeclKind kind, std::vector<NameIdx> lparams, Idx type, Idx value) {
     ex.strings.push_back(s);
-    ex.names.push_back(NameNode{NameKind::Str, 0, ex.strings.size() - 1});
-    const Idx name = static_cast<Idx>(ex.names.size() - 1);
+    ex.names.push_back(NameNode{NameKind::Str, NameIdx::Anonymous, ex.strings.size() - 1});
+    const NameIdx name{static_cast<uint32_t>(ex.names.size() - 1)};
     Decl d;
     d.kind = kind;
     d.name = name;
     d.lparams = std::move(lparams);
     d.type = Unchecked(type);
     d.value = Unchecked(value);
-    ex.decl_by_name[name] = static_cast<uint32_t>(ex.decls.size());
+    ex.decl_by_name[name] = DeclIdx{static_cast<uint32_t>(ex.decls.size())};
     ex.decls.push_back(d);
     return name;
   };
@@ -136,7 +136,7 @@ int main() {
   check(same(ex, tc.whnf(T), prop), "delta: T  ⇒  Prop");
 
   // delta with a universe parameter: def Ty.{u} : Sort (u+1) := Sort u
-  const Idx ty_name = add_decl("Ty", DeclKind::Def, {u_name}, x.sort(lv.succ(u)), x.sort(u));
+  const NameIdx ty_name = add_decl("Ty", DeclKind::Def, {u_name}, x.sort(lv.succ(u)), x.sort(u));
   check(same(ex, tc.whnf(x.constant(ty_name, {Levels::zero()})), prop), "delta: Ty.{0}  ⇒  Prop");
 
   // delta, then beta: def K : Prop → Prop := fun A => A
@@ -188,7 +188,7 @@ int main() {
   check(!tc.is_def_eq(lam(prop, x.bvar(0)), lam(prop, p)), "fun a => a ≢ fun a => P");
 
   // An axiom with a universe parameter: equal levels make equal constants.
-  const Idx ax_name = add_decl("Ax", DeclKind::Axiom, {u_name}, type, kNone);
+  const NameIdx ax_name = add_decl("Ax", DeclKind::Axiom, {u_name}, type, kNone);
   const Idx one = lv.succ(Levels::zero());
   check(tc.is_def_eq(x.constant(ax_name, {one}), x.constant(ax_name, {lv.max(one, Levels::zero())})),
         "Ax.{1} ≡ Ax.{max 1 0}");
@@ -212,11 +212,11 @@ int main() {
   // `ctor_type` builds the constructor's type from the structure's Const.
   auto add_structure = [&](const char* type_name, const char* ctor_name, auto ctor_type, uint32_t fields,
                            Idx sort) {
-    const Idx I_name = add_decl(type_name, DeclKind::Induct, {}, sort, kNone);
+    const NameIdx I_name = add_decl(type_name, DeclKind::Induct, {}, sort, kNone);
     const Idx I = x.constant(I_name, {});
-    const Idx c_name = add_decl(ctor_name, DeclKind::Ctor, {}, ctor_type(I), kNone);
-    ex.decls[ex.decl_by_name[I_name]].ctors = {c_name};
-    Decl& c = ex.decls[ex.decl_by_name[c_name]];
+    const NameIdx c_name = add_decl(ctor_name, DeclKind::Ctor, {}, ctor_type(I), kNone);
+    ex.decl(ex.decl_by_name[I_name]).ctors = {c_name};
+    Decl& c = ex.decl(ex.decl_by_name[c_name]);
     c.induct = I_name;
     c.num_fields = fields;
     return std::pair{I, x.constant(c_name, {})};
@@ -226,7 +226,7 @@ int main() {
   check(tc.is_def_eq(u1, u2), "u1 ≡ u2 : U, a structure without fields: unit eta");
 
   const auto [S, S_mk] = add_structure("S", "S.mk", [&](Idx I) { return pi(prop, I); }, 1, type);
-  const Idx S_name = x.const_name(S);
+  const NameIdx S_name = x.const_name(S);
   const Idx s0 = x.push_local(S);
   check(!tc.is_def_eq(x.app(S_mk, p), x.app(S_mk, q)), "S.mk P ≢ S.mk Q");
 
@@ -252,12 +252,12 @@ int main() {
 
   // --- check_decl ------------------------------------------------------------
   // Each call adds one declaration after all the ones above and checks it.
-  auto decl_ok = [&](const char* n, DeclKind k, std::vector<Idx> ps, Idx t, Idx v) {
+  auto decl_ok = [&](const char* n, DeclKind k, std::vector<NameIdx> ps, Idx t, Idx v) {
     add_decl(n, k, std::move(ps), t, v);
-    tc.check_decl(static_cast<uint32_t>(ex.decls.size() - 1));
+    tc.check_decl(DeclIdx{static_cast<uint32_t>(ex.decls.size() - 1)});
     return true;
   };
-  auto decl_rejected = [&](const char* n, DeclKind k, std::vector<Idx> ps, Idx t, Idx v) {
+  auto decl_rejected = [&](const char* n, DeclKind k, std::vector<NameIdx> ps, Idx t, Idx v) {
     return throws<KernelError>([&] { decl_ok(n, k, std::move(ps), t, v); });
   };
   check(decl_ok("good1", DeclKind::Def, {}, pi(prop, prop), K), "def good1 : Prop → Prop := K");
@@ -289,9 +289,9 @@ int main() {
   // A declaration may only use the ones before it. Add `early := Later`,
   // then `Later`, then check `early`.
   // add_decl makes one new name per call, so Later's will be the second next.
-  const Idx later_name = static_cast<Idx>(ex.names.size() + 1);
+  const NameIdx later_name{static_cast<uint32_t>(ex.names.size() + 1)};
   add_decl("early", DeclKind::Def, {}, prop, x.constant(later_name, {}));
-  const uint32_t early = static_cast<uint32_t>(ex.decls.size() - 1);
+  const DeclIdx early{static_cast<uint32_t>(ex.decls.size() - 1)};
   check(add_decl("Later", DeclKind::Axiom, {}, prop, kNone) == later_name, "(test setup) Later got the expected name");
   check(throws<KernelError>([&] { tc.check_decl(early); }), "early := Later, with Later declared after it");
 

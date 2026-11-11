@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
   // SMOKE_ONLY=name: check only that declaration (the others are read, and
   // used, but not checked), and print what it unfolded, the most first.
   const char* only = std::getenv("SMOKE_ONLY");
-  std::unordered_map<Idx, uint64_t> counts;
+  std::unordered_map<NameIdx, uint64_t> counts;
   if (only) tc.count_unfolds(&counts);
   run_with_stack(kStackBytes, [&] {  // as cxxlean does (stack.hpp)
   for (uint32_t i = 0; i < ex.decls.size(); ++i) {
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     if (slow) std::fprintf(stderr, "\r%u %s\033[K", i, ex.name_to_string(d.name).c_str());
     std::string outcome;
     try {
-      tc.check_decl(i);
+      tc.check_decl(DeclIdx{i});
       outcome = "ok";
     } catch (const NotImplemented& n) {
       outcome = std::string("todo: ") + n.what();
@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
 
   for (const auto& [k, v] : tally) std::printf("%8d  %s\n", v, k.c_str());
   if (only) {
-    std::vector<std::pair<uint64_t, Idx>> top;
+    std::vector<std::pair<uint64_t, NameIdx>> top;
     uint64_t total = 0;
     for (const auto& [n, c] : counts) top.push_back({c, n}), total += c;
     std::sort(top.rbegin(), top.rend());

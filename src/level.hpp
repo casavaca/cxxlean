@@ -30,6 +30,7 @@ class Levels {
 
   const LevelNode& operator[](Idx l) const { return ex_.levels[l]; }
   LevelKind kind(Idx l) const { return ex_.levels[l].kind; }
+  NameIdx param_name(Idx l) const { return NameIdx{ex_.levels[l].a}; }  // of a Param
 
   // --- building, exactly as written (the official mk_*_core) ---------------
   static constexpr Idx zero() { return 0; }  // export id 0 is always zero
@@ -37,7 +38,7 @@ class Levels {
   Idx max(Idx l, Idx r);
   Idx imax(Idx l, Idx r);
   Idx succ(Idx l, uint32_t k);  // succ applied k times
-  Idx param(Idx name);          // the universe parameter with this name
+  Idx param(NameIdx name);      // the universe parameter with this name
 
   // --- building, with the obvious simplifications ---------------------------
   // `max 1 2 = 2`, `max u u = u`, `max 0 u = u`, `max (u+1) u = u+1`, ...
@@ -47,7 +48,7 @@ class Levels {
 
   // `l` with each parameter `ps[i]` replaced by `us[i]`. This gives a
   // universe-polymorphic constant its levels: `List.{u}` used as `List.{0}`.
-  Idx instantiate(Idx l, const std::vector<Idx>& ps, const std::vector<Idx>& us);
+  Idx instantiate(Idx l, const std::vector<NameIdx>& ps, const std::vector<Idx>& us);
 
   // --- comparing -------------------------------------------------------------
   // Same tree, node by node. Different indices can hold the same tree, since

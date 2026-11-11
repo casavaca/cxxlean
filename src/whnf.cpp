@@ -99,7 +99,7 @@ Idx TypeChecker::reduce_proj(Idx e, bool cheap_proj) {
 }
 
 // Field idx of `c`, when c is `S.mk params fields` for the structure `sname`.
-Idx TypeChecker::reduce_proj_core(Idx c, Idx sname, uint32_t idx) {
+Idx TypeChecker::reduce_proj_core(Idx c, NameIdx sname, uint32_t idx) {
   if (x_.kind(c) == ExprKind::StrLit) c = whnf(string_lit_to_constructor(c));
   const Idx mk = x_.get_app_fn(c);
   if (x_.kind(mk) != ExprKind::Const) return kNone;
@@ -192,7 +192,7 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
   const size_t major_idx = nstart + rec->num_indices;
   if (major_idx >= args.size()) return kNone;  // no major premise yet
 
-  const Idx induct = major_induct(*rec);
+  const NameIdx induct = major_induct(*rec);
   Idx major = args[major_idx];
   if (rec->k) major = to_cnstr_when_K(*rec, induct, major);
   // A structure's value is its constructor applied to its fields (eta), so
@@ -230,12 +230,12 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
 // The inductive type of a recursor's major premise, read off its type (the
 // official get_major_induct): I for I.rec, but List for Tree.rec_1 of a
 // nested Tree. kNone if the type is not as expected.
-Idx TypeChecker::major_induct(const Decl& rec) {
+NameIdx TypeChecker::major_induct(const Decl& rec) {
   if (auto it = major_induct_.find(rec.name); it != major_induct_.end()) return it->second;
   Idx t = type_of(rec);
   const size_t major_idx = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices;
   for (size_t i = 0; i < major_idx && x_.kind(t) == ExprKind::Pi; ++i) t = x_.binding_body(t);
-  Idx r = kNone;
+  NameIdx r = NameIdx::None;
   if (x_.kind(t) == ExprKind::Pi) {
     const Idx fn = x_.get_app_fn(x_.binding_domain(t));
     if (x_.kind(fn) == ExprKind::Const) r = x_.const_name(fn);
@@ -247,7 +247,7 @@ Idx TypeChecker::major_induct(const Decl& rec) {
 // `h : a = a` can only be `Eq.refl a`: return that, when its type matches
 // h's. The constructor is the type's only one, at the type's universe
 // levels and parameters; it has no fields. Otherwise `e` as it is.
-Idx TypeChecker::to_cnstr_when_K(const Decl& rec, Idx induct, Idx e) {
+Idx TypeChecker::to_cnstr_when_K(const Decl& rec, NameIdx induct, Idx e) {
   const Idx type = whnf(infer(e));
   const Idx I = x_.get_app_fn(type);
   if (x_.kind(I) != ExprKind::Const || x_.const_name(I) != induct) return e;
@@ -271,10 +271,10 @@ Idx TypeChecker::to_cnstr_when_K(const Decl& rec, Idx induct, Idx e) {
 // does. Such a recursor has no universe parameter of its own; the block's
 // first type tells how many the types have (the type of a nested
 // recursor's major premise, List for Tree.rec_1, may have as many).
-Idx TypeChecker::to_cnstr_when_structure(const Decl& rec, Idx induct, Idx e) {
+Idx TypeChecker::to_cnstr_when_structure(const Decl& rec, NameIdx induct, Idx e) {
   const Decl* ind = find_decl(induct);
   if (!ind || !is_non_rec_structure(*ind) || rec.block >= ex_.blocks.size()) return e;
-  const Decl& first = ex_.decls[ex_.blocks[rec.block].types[0]];
+  const Decl& first = ex_.decl(ex_.blocks[rec.block].types[0]);
   if (rec.lparams.size() == first.lparams.size()) return e;  // only into Prop
   const Idx head = x_.get_app_fn(e);
   if (x_.kind(head) == ExprKind::Const) {

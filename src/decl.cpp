@@ -25,7 +25,7 @@ namespace cxxlean {
 // made of the export's terms. So everything made during it is dropped, with
 // the caches that point at it. Memory then stays at what one declaration
 // needs, instead of growing with the file.
-void TypeChecker::check_decl(uint32_t i) {
+void TypeChecker::check_decl(DeclIdx i) {
   const Exprs::Mark m = x_.mark();
   decl_start_ = m;
   auto reclaim = [&] {
@@ -56,8 +56,8 @@ void TypeChecker::check_decl(uint32_t i) {
   reclaim();
 }
 
-void TypeChecker::check_decl_core(uint32_t i) {
-  const Decl& d = ex_.decls[i];
+void TypeChecker::check_decl_core(DeclIdx i) {
+  const Decl& d = ex_.decl(i);
   // An unsafe or partial definition may refer to itself, which needs the
   // official two-phase add; leave them for later. A safe declaration that
   // uses one is still rejected, by infer_const.
@@ -65,7 +65,7 @@ void TypeChecker::check_decl_core(uint32_t i) {
 
   lparams_ = &d.lparams;
   safety_ = d.safety;
-  visible_ = i;  // the declarations before this one
+  visible_ = std::to_underlying(i);  // the declarations before this one
   infer_cache_[false].reset();
   lit_steps_ = 0;
 

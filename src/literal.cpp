@@ -58,7 +58,7 @@ void check_size(size_t bits) {
 }
 }  // namespace
 
-// The constants literals are made of, found by name once (or kNone).
+// The constants literals are made of, found by name once (or None).
 const TypeChecker::LitConsts& TypeChecker::lit_consts() {
   if (!lit_.found) {
     lit_.found = true;
@@ -80,17 +80,17 @@ const TypeChecker::LitConsts& TypeChecker::lit_consts() {
       for (int k = 0; k < kNumGmpOps; ++k)
         if (n == kGmpOps[k]) lit_.ops[k] = d.name;
     }
-    for (Idx& op : lit_.ops)
-      if (op == 0) op = kNone;
+    for (NameIdx& op : lit_.ops)
+      if (op == NameIdx::Anonymous) op = NameIdx::None;
   }
   return lit_;
 }
 
 // The declaration named `name`, if the current declaration may use it.
-const Decl* TypeChecker::visible_decl(Idx name) const {
-  if (name == kNone) return nullptr;
+const Decl* TypeChecker::visible_decl(NameIdx name) const {
+  if (name == NameIdx::None) return nullptr;
   auto it = ex_.decl_by_name.find(name);
-  return it == ex_.decl_by_name.end() || it->second >= visible_ ? nullptr : &ex_.decls[it->second];
+  return it == ex_.decl_by_name.end() || std::to_underlying(it->second) >= visible_ ? nullptr : &ex_.decl(it->second);
 }
 
 // Nat is `inductive Nat : Type | zero : Nat | succ : Nat → Nat`.
@@ -117,7 +117,7 @@ void TypeChecker::check_nat_type() {
 void TypeChecker::check_string_type() {
   check_nat_type();
   const LitConsts& c = lit_consts();
-  for (Idx n : {c.string, c.of_list, c.chr, c.of_nat, c.list, c.nil, c.cons})
+  for (NameIdx n : {c.string, c.of_list, c.chr, c.of_nat, c.list, c.nil, c.cons})
     if (!visible_decl(n)) throw KernelError("a String literal needs String, Char and List declared before it");
   if (lit_.string_ok == 0) {
     const Idx type = x_.sort(lv_.succ(Levels::zero()));
@@ -236,7 +236,7 @@ bool TypeChecker::gmp_trusted(int op) {
   const Decl* d = visible_decl(lit_consts().ops[op]);
   if (!d) return false;
   if (lit_.trusted[op] == 0) {
-    const std::string hex = to_hex(decl_fingerprint(static_cast<uint32_t>(d - ex_.decls.data())));
+    const std::string hex = to_hex(decl_fingerprint(ex_.index_of(*d)));
     lit_.trusted[op] = 2;
     for (const NatFingerprint& f : kNatFingerprints)
       if (kGmpOps[op] == std::string(f.op) && hex == f.hex) lit_.trusted[op] = 1;
@@ -261,7 +261,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
     return is_nat_zero(t);
   };
 
-  if (x_.kind(f) == ExprKind::Const && x_.const_name(f) == c.succ && c.succ != kNone) {
+  if (x_.kind(f) == ExprKind::Const && x_.const_name(f) == c.succ && c.succ != NameIdx::None) {
     mpz_class v;
     if (!value(whnf(x_.app_arg(e)), v)) return kNone;
     check_nat_type();
@@ -291,7 +291,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
     case 5: mpz_gcd(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
     case 6:  // beq
     case 7:  // ble
-      if (c.bool_true == kNone || c.bool_false == kNone) return kNone;
+      if (c.bool_true == NameIdx::None || c.bool_false == NameIdx::None) return kNone;
       return x_.constant((op == 6 ? a == b : a <= b) ? c.bool_true : c.bool_false, {});
     case 8: mpz_and(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
     case 9: mpz_ior(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;

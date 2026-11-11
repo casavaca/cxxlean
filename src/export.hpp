@@ -11,12 +11,21 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace cxxlean {
 
+// Indices into the tables of the export. An expression is an Idx; names and
+// declarations have types of their own, so that one cannot be passed for
+// another. std::to_underlying gives the number, for the low-level code that
+// stores or hashes it.
 using Idx = uint32_t;
 constexpr Idx kNone = UINT32_MAX;
+// A name, such as `Nat.succ`: an index into Export::names.
+enum class NameIdx : uint32_t { Anonymous = 0, None = UINT32_MAX };
+// A declaration: an index into Export::decls, in file order.
+enum class DeclIdx : uint32_t {};
 
 // --- Names -----------------------------------------------------------------
 
@@ -24,7 +33,7 @@ enum class NameKind : uint8_t { Anonymous, Str, Num };
 
 struct NameNode {
   NameKind kind = NameKind::Anonymous;
-  Idx pre = kNone;       // canonical id of the prefix
+  NameIdx pre = NameIdx::None;
   uint64_t payload = 0;  // Str: index into the string pool; Num: the number
 };
 
@@ -34,7 +43,7 @@ enum class LevelKind : uint8_t { Zero, Succ, Max, IMax, Param };
 
 struct LevelNode {
   LevelKind kind = LevelKind::Zero;
-  Idx a = kNone;  // Succ: argument; Max/IMax: left; Param: canonical name id
+  Idx a = kNone;  // Succ: argument; Max/IMax: left; Param: the NameIdx
   Idx b = kNone;  // Max/IMax: right
 };
 
@@ -160,28 +169,28 @@ class Unchecked {
 static_assert(sizeof(Unchecked) == sizeof(Idx) && std::is_trivially_copyable_v<Unchecked>);
 
 struct RecRule {
-  Idx ctor = kNone;  // canonical name id
+  NameIdx ctor = NameIdx::None;
   uint32_t nfields = 0;
   Unchecked rhs;
 };
 
 struct Decl {
   DeclKind kind = DeclKind::Axiom;
-  Idx name = kNone;          // canonical name id
-  std::vector<Idx> lparams;  // canonical name ids
+  NameIdx name = NameIdx::None;
+  std::vector<NameIdx> lparams;
   Unchecked type;
   Unchecked value;  // Def, Thm, Opaque
   Safety safety = Safety::Safe;
   HintKind hint = HintKind::Opaque;
   uint32_t height = 0;    // Regular hints
   QuotKind quot = QuotKind::Type;
-  std::vector<Idx> all;   // mutual group (canonical name ids)
+  std::vector<NameIdx> all;  // mutual group
   // Induct
   uint32_t num_params = 0, num_indices = 0, num_nested = 0;
   bool is_rec = false, is_reflexive = false;
-  std::vector<Idx> ctors;
+  std::vector<NameIdx> ctors;
   // Ctor
-  Idx induct = kNone;
+  NameIdx induct = NameIdx::None;
   uint32_t cidx = 0, num_fields = 0;
   // Rec
   uint32_t num_motives = 0, num_minors = 0;
@@ -193,7 +202,7 @@ struct Decl {
 
 // An `inductive` line: the indices into `Export::decls` of its parts.
 struct InductBlock {
-  std::vector<uint32_t> types, ctors, recs;
+  std::vector<DeclIdx> types, ctors, recs;
 };
 
 // --- The whole file --------------------------------------------------------
@@ -204,16 +213,20 @@ struct Export {
   std::vector<std::string> strings;   // name components and string literals
   std::vector<std::string> nat_lits;  // decimal digits of Nat literals
 
-  std::vector<NameNode> names;    // canonical names; id 0 is anonymous
+  std::vector<NameNode> names;    // id 0 is anonymous
   NodeTable<LevelNode> levels;  // indexed by export id; id 0 is zero
   NodeTable<ExprNode> exprs;    // indexed by export id
   std::vector<Idx> extra;         // the fields of Const, Let and Proj nodes that do not fit (ExprNode)
 
   std::vector<Decl> decls;  // in file order
   std::vector<InductBlock> blocks;
-  std::unordered_map<Idx, uint32_t> decl_by_name;  // canonical name id -> decls index
+  std::unordered_map<NameIdx, DeclIdx> decl_by_name;
 
-  std::string name_to_string(Idx name) const;
+  const NameNode& name(NameIdx n) const { return names[std::to_underlying(n)]; }
+  Decl& decl(DeclIdx i) { return decls[std::to_underlying(i)]; }
+  const Decl& decl(DeclIdx i) const { return decls[std::to_underlying(i)]; }
+  DeclIdx index_of(const Decl& d) const { return DeclIdx{static_cast<uint32_t>(&d - decls.data())}; }
+  std::string name_to_string(NameIdx name) const;
 
   // The facts in ExprNode::info.
   static constexpr uint16_t kHasFVar = 0x8000, kHasParam = 0x4000, kRangeMask = 0x3FFF;

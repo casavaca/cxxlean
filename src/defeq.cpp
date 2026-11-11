@@ -283,7 +283,7 @@ TypeChecker::LBool TypeChecker::lazy_delta_reduction(Idx& t, Idx& s) {
 // any two terms; when that stops, take field i if both show a constructor,
 // and otherwise compare the structures themselves (equal structures have
 // equal fields). Only a "yes" is final: the caller tries other rules on no.
-bool TypeChecker::lazy_delta_proj_reduction(Idx& t, Idx& s, Idx sname, uint32_t idx) {
+bool TypeChecker::lazy_delta_proj_reduction(Idx& t, Idx& s, NameIdx sname, uint32_t idx) {
   while (true) {
     switch (lazy_delta_reduction_step(t, s)) {
       case Step::Continue: break;

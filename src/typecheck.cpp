@@ -42,8 +42,8 @@ void TypeChecker::check_level(Idx l) const {
   switch (n.kind) {
     case LevelKind::Zero: return;
     case LevelKind::Param:
-      if (!lparams_ || std::find(lparams_->begin(), lparams_->end(), n.a) == lparams_->end())
-        throw KernelError("undeclared universe parameter " + ex_.name_to_string(n.a));
+      if (!lparams_ || std::find(lparams_->begin(), lparams_->end(), lv_.param_name(l)) == lparams_->end())
+        throw KernelError("undeclared universe parameter " + ex_.name_to_string(lv_.param_name(l)));
       return;
     case LevelKind::Succ: check_level(n.a); return;
     case LevelKind::Max:
@@ -55,7 +55,7 @@ void TypeChecker::check_level(Idx l) const {
 }
 
 Idx TypeChecker::infer_const(Idx e, bool infer_only) {
-  const Idx name = x_.const_name(e);
+  const NameIdx name = x_.const_name(e);
   const Decl* d = find_decl(name);
   if (!d) throw KernelError("unknown constant " + ex_.name_to_string(name));
   if (d->lparams.size() != x_.const_num_levels(e))
@@ -105,7 +105,7 @@ void TypeChecker::check_arg(Idx a, Idx domain) {
   // `eagerReduce _ a`: compare in eager mode (eager_reduce_).
   const Idx head = x_.get_app_fn(a);
   const bool eager = x_.kind(head) == ExprKind::Const && x_.const_name(head) == lit_consts().eager_reduce &&
-                     lit_.eager_reduce != kNone && x_.get_app_args(a).size() == 2;
+                     lit_.eager_reduce != NameIdx::None && x_.get_app_args(a).size() == 2;
   const bool saved = eager_reduce_;
   eager_reduce_ = saved || eager;
   bool ok;
@@ -201,7 +201,8 @@ Idx TypeChecker::infer_let(Idx e, bool infer_only) {
 // that are themselves proofs may be taken out of it. Otherwise a projection
 // could tell two proofs of S apart, and proof irrelevance says it cannot.
 Idx TypeChecker::infer_proj(Idx e, bool infer_only) {
-  const Idx sname = x_.proj_sname(e), p = x_.proj_expr(e);
+  const NameIdx sname = x_.proj_sname(e);
+  const Idx p = x_.proj_expr(e);
   const uint32_t idx = x_.proj_idx(e);
   const Idx type = whnf(infer_type_core(p, infer_only));
   const Idx I = x_.get_app_fn(type);
