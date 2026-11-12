@@ -31,13 +31,7 @@ void TypeChecker::check_decl(DeclIdx i) {
   auto reclaim = [&] {
     x_.truncate(m);
     lv_.truncate(m.levels);
-    infer_cache_[0].reset();
-    infer_cache_[1].reset();
-    whnf_cache_.reset();
-    whnf_core_cache_.reset();
-    lparams_cache_.reset();
-    eqv_success_.reset();
-    eqv_failure_.reset();
+    caches_.reset_all();
   };
   // A declaration whose terms fill the table past kMaxDeclTerms (about
   // 0.8 GB of nodes), even with collect.cpp dropping what it can, declines
@@ -66,7 +60,7 @@ void TypeChecker::check_decl_core(DeclIdx i) {
   lparams_ = &d.lparams;
   safety_ = d.safety;
   visible_ = std::to_underlying(i);  // the declarations before this one
-  infer_cache_[false].reset();
+  caches_.reset<CacheId::Check>();
   lit_steps_ = 0;
 
   for (size_t j = 0; j < d.lparams.size(); ++j)

@@ -46,75 +46,27 @@
 #include "typecheck.hpp"
 
 #include <algorithm>
-#include <optional>
 #include <utility>
 
 namespace cxxlean {
 
-namespace {
-
-// Keeps the entries of a cache whose nodes are kept, moved with them.
-// `nodes(key, value)` gives the key and the value with their nodes
-// relocated, or nullopt when one of them is dropped.
-template <class F>
-void relocate(IdxMap& cache, F nodes) {
-  std::vector<std::pair<uint64_t, Idx>> kept;
-  kept.reserve(cache.size());
-  cache.for_each([&](uint64_t k, Idx v) {
-    if (auto kv = nodes(k, v)) kept.push_back(*kv);
-  });
-  cache.reset();
-  for (const auto& [k, v] : kept) cache.insert(k, v);
-}
-
-}  // namespace
-
 void TypeChecker::collect_core(Region& r, std::initializer_list<Idx*> roots) {
-  // The caches' entries, as (key, value): a value stays while its key does.
+  // The caches' entries, as (key node, answer): an answer stays while its
+  // key does. Only answers made in the region matter here.
   std::vector<std::pair<Idx, Idx>> entries;
-  for (const IdxMap* c : {&infer_cache_[0], &infer_cache_[1], &whnf_cache_, &whnf_core_cache_})
-    c->for_each([&](uint64_t k, Idx v) {
-      if (v >= r.mark.exprs) entries.push_back({static_cast<Idx>(k), v});
-    });
-  lparams_cache_.for_each([&](uint64_t k, Idx v) {
-    if (v >= r.mark.exprs) entries.push_back({static_cast<Idx>(k >> 32), v});
+  caches_.each_answer([&](Idx node, Idx answer) {
+    if (answer >= r.mark.exprs) entries.push_back({node, answer});
   });
   Exprs::Relocation moved;
   if (!x_.compact(r.mark, std::vector<Idx*>(roots), moved, entries)) {
     r.next = ex_.exprs.size() + kRegionMin;  // a new variable is in use: try again later
     return;
   }
-  using KV = std::optional<std::pair<uint64_t, Idx>>;
-  // A node and its value: infer, whnf and whnf_core.
-  auto node_to_node = [&](uint64_t k, Idx v) -> KV {
-    const Idx k2 = moved(static_cast<Idx>(k)), v2 = moved(v);
-    if (k2 == kNone || v2 == kNone) return std::nullopt;
-    return std::pair{uint64_t{k2}, v2};
-  };
-  // A node and 32 more bits (lparams_of in whnf.cpp), to a node.
-  auto keyed = [&](uint64_t k, Idx v) -> KV {
-    const Idx c = moved(static_cast<Idx>(k >> 32)), v2 = moved(v);
-    if (c == kNone || v2 == kNone) return std::nullopt;
-    return std::pair{(uint64_t{c} << 32) | (k & 0xFFFFFFFFu), v2};
-  };
-  // A pair of nodes (pair_key in defeq.cpp). Kept nodes keep their order,
-  // so the smaller one stays the smaller one.
-  auto pair = [&](uint64_t k, Idx v) -> KV {
-    const Idx a = moved(static_cast<Idx>(k >> 32)), b = moved(static_cast<Idx>(k));
-    if (a == kNone || b == kNone) return std::nullopt;
-    return std::pair{(uint64_t{a} << 32) | b, v};
-  };
-  relocate(infer_cache_[0], node_to_node);
-  relocate(infer_cache_[1], node_to_node);
-  relocate(whnf_cache_, node_to_node);
-  relocate(whnf_core_cache_, node_to_node);
-  relocate(lparams_cache_, keyed);
-  relocate(eqv_success_, pair);
-  relocate(eqv_failure_, pair);
-  const size_t caches = infer_cache_[0].size() + infer_cache_[1].size() + whnf_cache_.size() + whnf_core_cache_.size() +
-                        lparams_cache_.size() + eqv_success_.size() + eqv_failure_.size();
-  const size_t kept = moved.kept();
-  r.next = ex_.exprs.size() + std::max(kRegionMin, kept + caches);
+  caches_.relocate(moved);
+  // The test build: every node a cache names is alive. Reading a dead or
+  // dropped node stops the program (NodeTable).
+  if constexpr (kPoison) caches_.each_node([&](Idx e) { (void)ex_.exprs[e]; });
+  r.next = ex_.exprs.size() + std::max(kRegionMin, moved.kept() + caches_.size());
 }
 
 }  // namespace cxxlean

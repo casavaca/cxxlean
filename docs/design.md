@@ -460,3 +460,34 @@ found I thought the names mattered most.
 It paid off at once: fitting the code to `Unchecked` caught two flaws,
 one of them an ill-typed constructor that had been accepted. The commits
 that made these changes have the details.
+
+## Q2. Caches named by a CacheId
+
+The checker has seven caches (the type of a term, its whnf, pairs found
+equal, ...). Two events change what an `Idx` stands for: check_decl drops
+the terms a declaration made, and compaction moves the terms still needed
+down the table. Every cache must follow both. Each cache was a member of
+its own, and was listed by hand in five places: reset, compaction's walk
+over the answers, relocation, the total size, and switching the caches
+off in the test build. A cache left out of reset or relocation would keep
+answers about terms that are gone, and give them to the new terms at the
+same `Idx`: a wrong answer, which could make the checker accept a wrong
+proof. Claude found this when reviewing the code. The keys were made in
+three ways, too (one node; a node and a tag; an unordered pair), and
+compaction took them apart again far from where they were made.
+
+I asked for the caches to be one table looked up by name,
+`find<WHNF>(e)`; as I thought there was only one checker, I suggested a
+global object. There are several (main, the tests and the tools each make
+a `TypeChecker`), so the table is a member: `Caches` (`src/cache.hpp`), an
+array of `IdxMap` indexed by `CacheId`. Each `CacheId` has a key kind,
+known when compiling, so `find<CacheId::Whnf>(e)` takes one term,
+`find<CacheId::LParams>(c, tag)` a node and a tag, and a call of another
+shape does not compile. Reset and relocation walk every `CacheId`, so a
+new cache cannot be left out. When I asked why compaction looped over the
+caches itself, taking the keys apart moved into `Caches` too, next to
+making them.
+
+Instructions and peak memory on Init and the arena tests stayed the same;
+the hot functions compile to the same machine code, except
+infer_type_core, which grew by 28 instructions.

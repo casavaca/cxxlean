@@ -29,6 +29,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "cache.hpp"
 #include "expr.hpp"
 #include "level.hpp"
 #include "sha256.hpp"
@@ -62,10 +63,7 @@ class TypeChecker {
   explicit TypeChecker(Export& ex) : ex_(ex), lv_(ex), x_(ex) {
     // Poisoned build (export.hpp): CXXLEAN_NO_CACHE=1 checks with every
     // cache off. The verdicts must be the same; only the time may differ.
-    if (kPoison && std::getenv("CXXLEAN_NO_CACHE"))
-      for (IdxMap* c : {&infer_cache_[0], &infer_cache_[1], &whnf_cache_, &whnf_core_cache_, &lparams_cache_,
-                        &eqv_success_, &eqv_failure_})
-        c->switch_off();
+    if (kPoison && std::getenv("CXXLEAN_NO_CACHE")) caches_.switch_off_all();
   }
 
   // The type of `e`, which must be closed (free variables are fine) and
@@ -106,6 +104,9 @@ class TypeChecker {
   Levels& levels() { return lv_; }
 
  private:
+  // Every cache, by CacheId (cache.hpp).
+  Caches caches_;
+
   // The declaration with this name, or nullptr.
   const Decl* find_decl(NameIdx name) const {
     auto it = ex_.decl_by_name.find(name);
@@ -257,7 +258,6 @@ class TypeChecker {
   Idx unfold_definition(Idx e);
   Idx instantiate_value_lparams(const Decl& d, Idx c);
   Idx lparams_of(Idx e, const Decl& d, Idx c, uint32_t which);
-  IdxMap lparams_cache_;  // key: Const node << 32 | which
 
   // defeq.cpp. LBool is a yes / no / "this test cannot tell".
   enum class LBool : uint8_t { False, True, Undef };
@@ -305,18 +305,6 @@ class TypeChecker {
   const std::vector<NameIdx>* lparams_ = nullptr;
   Safety safety_ = Safety::Safe;
   uint32_t visible_ = UINT32_MAX;
-
-  // A node always has the same type, so each one is inferred once. This holds
-  // with free variables too: an FVar's type never changes after it is made.
-  // [1] is for infer, [0] for check. Whether a node checks depends on the
-  // declaration (a universe parameter may be declared in one and not in
-  // another), so check_decl empties [0] for each declaration.
-  IdxMap infer_cache_[2];
-  // Likewise a node always has the same whnf, and the same whnf_core.
-  IdxMap whnf_cache_, whnf_core_cache_;
-  // Pairs (t, s) already found equal, and pairs whose arguments were found
-  // not equal in lazy_delta_reduction_step. Key: see pair_key in defeq.cpp.
-  IdxMap eqv_success_, eqv_failure_;  // sets: the value is unused
 };
 
 }  // namespace cxxlean

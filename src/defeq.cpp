@@ -35,12 +35,6 @@ namespace cxxlean {
 
 namespace {
 
-// One key for the unordered pair {t, s}.
-uint64_t pair_key(Idx t, Idx s) {
-  if (t > s) std::swap(t, s);
-  return (uint64_t{t} << 32) | s;
-}
-
 // The official compare(reducibility_hints): which side to unfold first.
 // Negative: unfold t. Positive: unfold s. Zero: unfold both.
 //
@@ -63,9 +57,9 @@ int compare_hints(const Decl& t, const Decl& s) {
 }  // namespace
 
 bool TypeChecker::is_def_eq(Idx t, Idx s) {
-  if (eqv_success_.contains(pair_key(t, s))) return true;
+  if (caches_.contains<CacheId::EqvSuccess>(t, s)) return true;
   const bool r = is_def_eq_core(t, s);
-  if (r) eqv_success_.insert(pair_key(t, s), 0);
+  if (r) caches_.add<CacheId::EqvSuccess>(t, s);
   return r;
 }
 
@@ -244,9 +238,9 @@ TypeChecker::Step TypeChecker::lazy_delta_reduction_step(Idx& t, Idx& s) {
       // before unfolding f. If that fails, remember it, so a later step that
       // meets the same pair does not try again.
       if (dt == ds && x_.kind(t) == ExprKind::App && x_.kind(s) == ExprKind::App &&
-          dt->hint == HintKind::Regular && !eqv_failure_.contains(pair_key(t, s))) {
+          dt->hint == HintKind::Regular && !caches_.contains<CacheId::EqvFailure>(t, s)) {
         if (is_def_eq_levels(x_.get_app_fn(t), x_.get_app_fn(s)) && is_def_eq_args(t, s)) return Step::Equal;
-        eqv_failure_.insert(pair_key(t, s), 0);
+        caches_.add<CacheId::EqvFailure>(t, s);
       }
       t = whnf_core(unfold_definition(t), true);
       s = whnf_core(unfold_definition(s), true);

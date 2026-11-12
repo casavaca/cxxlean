@@ -29,6 +29,8 @@ in `CLAUDE.local.md`, which is not checked in.
   def eq through `check`, or through `type_of` / `value_of` once its
   declaration is admitted; `as_written()` is for comparing, hashing and
   walking it.
+- A cache is a `CacheId` in `src/cache.hpp`, with its key kind in
+  `key_kind`; `Caches` then resets and relocates it with the others.
 - The official kernel (`src/kernel/type_checker.cpp` and its neighbours
   in the Lean 4 repo) is a good reference for a rule. Where cxxlean
   follows it, use its names (`ensure_pi`, `infer_only`,
