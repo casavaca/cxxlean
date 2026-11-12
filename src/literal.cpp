@@ -77,8 +77,8 @@ const TypeChecker::LitConsts& TypeChecker::lit_consts() {
       else if (n == "Bool.true") lit_.bool_true = d.name;
       else if (n == "Bool.false") lit_.bool_false = d.name;
       else if (n == "eagerReduce") lit_.eager_reduce = d.name;
-      for (int k = 0; k < kNumGmpOps; ++k)
-        if (n == kGmpOps[k]) lit_.ops[k] = d.name;
+      for (GmpOp op : kGmpOps)
+        if (n == gmp_name(op)) lit_.ops[std::to_underlying(op)] = d.name;
     }
     for (NameIdx& op : lit_.ops)
       if (op == NameIdx::Anonymous) op = NameIdx::None;
@@ -229,22 +229,23 @@ TypeChecker::LBool TypeChecker::try_string_lit_expansion(Idx t, Idx s) {
   return LBool::Undef;
 }
 
-// Whether GMP may compute kGmpOps[op]: the declaration must be visible
+// Whether GMP may compute op: the declaration of its name must be visible
 // and its fingerprint one of Lean's own (fingerprint.cpp). Otherwise the
 // function is unfolded like any other.
-bool TypeChecker::gmp_trusted(int op) {
-  const Decl* d = visible_decl(lit_consts().ops[op]);
+bool TypeChecker::gmp_trusted(GmpOp op) {
+  const size_t k = std::to_underlying(op);
+  const Decl* d = visible_decl(lit_consts().ops[k]);
   if (!d) return false;
-  if (lit_.trusted[op] == 0) {
+  if (lit_.trusted[k] == 0) {
     const std::string hex = to_hex(decl_fingerprint(ex_.index_of(*d)));
-    lit_.trusted[op] = 2;
+    lit_.trusted[k] = 2;
     for (const NatFingerprint& f : kNatFingerprints)
-      if (kGmpOps[op] == std::string(f.op) && hex == f.hex) lit_.trusted[op] = 1;
+      if (gmp_name(op) == std::string(f.op) && hex == f.hex) lit_.trusted[k] = 1;
   }
-  return lit_.trusted[op] == 1;
+  return lit_.trusted[k] == 1;
 }
 
-// The official reduce_nat: Nat.succ n, and the functions of kGmpOps on two
+// The official reduce_nat: Nat.succ n, and the functions of GmpOp on two
 // arguments, when the arguments compute to literals. The result is a
 // literal (or Bool.true / Bool.false for beq and ble). kNone otherwise.
 Idx TypeChecker::reduce_nat(Idx e) {
@@ -271,10 +272,10 @@ Idx TypeChecker::reduce_nat(Idx e) {
   if (x_.kind(f) != ExprKind::App) return kNone;
   const Idx g = x_.app_fn(f);
   if (x_.kind(g) != ExprKind::Const) return kNone;
-  int op = -1;
-  for (int k = 0; k < kNumGmpOps; ++k)
-    if (c.ops[k] == x_.const_name(g)) op = k;
-  if (op < 0 || !gmp_trusted(op)) return kNone;
+  GmpOp op = GmpOp::Count;  // none yet
+  for (GmpOp o : kGmpOps)
+    if (c.ops[std::to_underlying(o)] == x_.const_name(g)) op = o;
+  if (op == GmpOp::Count || !gmp_trusted(op)) return kNone;
   mpz_class a, b;
   if (!value(whnf(x_.app_arg(f)), a)) return kNone;
   if (!value(whnf(x_.app_arg(e)), b)) return kNone;
@@ -283,34 +284,35 @@ Idx TypeChecker::reduce_nat(Idx e) {
   const size_t abits = mpz_sizeinbase(a.get_mpz_t(), 2), bbits = mpz_sizeinbase(b.get_mpz_t(), 2);
   mpz_class r;
   switch (op) {
-    case 0: check_size(std::max(abits, bbits) + 1); r = a + b; break;  // add
-    case 1: r = a >= b ? mpz_class(a - b) : mpz_class(0); break;        // sub, cut off at 0
-    case 2: check_size(abits + bbits); r = a * b; break;                // mul
-    case 3: r = b == 0 ? mpz_class(0) : mpz_class(a / b); break;        // div; x / 0 = 0
-    case 4: r = b == 0 ? a : mpz_class(a % b); break;                   // mod; x % 0 = x
-    case 5: mpz_gcd(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
-    case 6:  // beq
-    case 7:  // ble
+    case GmpOp::Add: check_size(std::max(abits, bbits) + 1); r = a + b; break;
+    case GmpOp::Sub: r = a >= b ? mpz_class(a - b) : mpz_class(0); break;  // cut off at 0
+    case GmpOp::Mul: check_size(abits + bbits); r = a * b; break;
+    case GmpOp::Div: r = b == 0 ? mpz_class(0) : mpz_class(a / b); break;  // x / 0 = 0
+    case GmpOp::Mod: r = b == 0 ? a : mpz_class(a % b); break;  // x % 0 = x
+    case GmpOp::Gcd: mpz_gcd(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case GmpOp::Beq:  // these two give a Bool
+    case GmpOp::Ble:
       if (c.bool_true == NameIdx::None || c.bool_false == NameIdx::None) return kNone;
-      return x_.constant((op == 6 ? a == b : a <= b) ? c.bool_true : c.bool_false, {});
-    case 8: mpz_and(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
-    case 9: mpz_ior(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
-    case 10: mpz_xor(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
-    case 11:  // shiftLeft: a * 2^b
+      return x_.constant((op == GmpOp::Beq ? a == b : a <= b) ? c.bool_true : c.bool_false, {});
+    case GmpOp::Land: mpz_and(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case GmpOp::Lor: mpz_ior(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case GmpOp::Xor: mpz_xor(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
+    case GmpOp::ShiftLeft:  // a * 2^b
       if (!b.fits_ulong_p()) throw NotImplemented("literals: a number too big to compute");
       check_size(abits + b.get_ui());
       mpz_mul_2exp(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
       break;
-    case 12:  // shiftRight: a / 2^b
+    case GmpOp::ShiftRight:  // a / 2^b
       if (!b.fits_ulong_p() || b.get_ui() >= abits) r = 0;
       else mpz_fdiv_q_2exp(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
       break;
-    case 13:  // pow
+    case GmpOp::Pow:
       if (!b.fits_ulong_p()) throw NotImplemented("literals: a number too big to compute");
       // b alone first: abits * b could overflow.
       if (a > 1) check_size(b.get_ui() > kMaxNatBytes * 8 ? b.get_ui() : abits * b.get_ui());
       mpz_pow_ui(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
       break;
+    case GmpOp::Count: std::unreachable();
   }
   return x_.nat_lit(r.get_str());
 }

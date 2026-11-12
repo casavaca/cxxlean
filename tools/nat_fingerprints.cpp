@@ -27,7 +27,8 @@ int main(int argc, char** argv) {
     return 1;
   }
   TypeChecker tc(ex);
-  for (const char* op : kGmpOps) {
+  for (GmpOp o : kGmpOps) {
+    const char* op = gmp_name(o);
     uint32_t found = UINT32_MAX;
     for (uint32_t i = 0; i < ex.decls.size(); ++i)
       if (ex.name_to_string(ex.decls[i].name) == op) found = i;

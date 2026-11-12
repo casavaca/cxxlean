@@ -22,12 +22,14 @@
 //           parameters put in and earlier fields read off p (see infer_proj)
 #pragma once
 
+#include <array>
 #include <initializer_list>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "cache.hpp"
 #include "expr.hpp"
@@ -47,11 +49,56 @@ struct NotImplemented : std::runtime_error {
 };
 
 // The Nat functions the kernel computes with GMP when their arguments are
-// literals, as the official reduce_nat does (literal.cpp), in this order.
-inline constexpr const char* kGmpOps[] = {"Nat.add", "Nat.sub",  "Nat.mul", "Nat.div",       "Nat.mod",
-                                          "Nat.gcd", "Nat.beq",  "Nat.ble", "Nat.land",      "Nat.lor",
-                                          "Nat.xor", "Nat.shiftLeft", "Nat.shiftRight", "Nat.pow"};
-inline constexpr int kNumGmpOps = 14;
+// literals, as the official reduce_nat does (literal.cpp): Nat.sub 5 3 is
+// 2 at once, instead of unfolding Nat.sub three times.
+//
+// Each function is a GmpOp, and everything about it is found by the op,
+// never by a number: its name (gmp_name), whether it is Lean's own
+// (gmp_trusted, which checks the fingerprint of the declaration of that
+// name), and what GMP computes (the switch in reduce_nat). So the name
+// that is trusted and the operation that is computed cannot drift apart:
+// were Nat.sub's name checked but Nat.mul computed for it, 5 - 3 would be
+// 15, and `decide` could prove something false. A GmpOp missing from
+// gmp_name does not compile, and one missing from reduce_nat's switch is
+// warned about (-Wswitch).
+enum class GmpOp : uint8_t {
+  Add, Sub, Mul, Div, Mod, Gcd, Beq, Ble, Land, Lor, Xor, ShiftLeft, ShiftRight, Pow,
+  Count,
+};
+inline constexpr size_t kNumGmpOps = std::to_underlying(GmpOp::Count);
+
+constexpr const char* gmp_name(GmpOp op) {
+  switch (op) {
+    case GmpOp::Add: return "Nat.add";
+    case GmpOp::Sub: return "Nat.sub";
+    case GmpOp::Mul: return "Nat.mul";
+    case GmpOp::Div: return "Nat.div";
+    case GmpOp::Mod: return "Nat.mod";
+    case GmpOp::Gcd: return "Nat.gcd";
+    case GmpOp::Beq: return "Nat.beq";
+    case GmpOp::Ble: return "Nat.ble";
+    case GmpOp::Land: return "Nat.land";
+    case GmpOp::Lor: return "Nat.lor";
+    case GmpOp::Xor: return "Nat.xor";
+    case GmpOp::ShiftLeft: return "Nat.shiftLeft";
+    case GmpOp::ShiftRight: return "Nat.shiftRight";
+    case GmpOp::Pow: return "Nat.pow";
+    case GmpOp::Count: break;
+  }
+  std::unreachable();
+}
+
+// Every GmpOp, for a loop: for (GmpOp op : kGmpOps).
+inline constexpr auto kGmpOps = [] {
+  std::array<GmpOp, kNumGmpOps> all{};
+  for (size_t k = 0; k < kNumGmpOps; ++k) all[k] = static_cast<GmpOp>(k);
+  return all;
+}();
+// Every name is there, so the loop over kGmpOps covers every function.
+static_assert([] {
+  for (GmpOp op : kGmpOps) gmp_name(op);
+  return true;
+}());
 
 // A term that check found well typed, and its type.
 struct Checked {
@@ -183,10 +230,12 @@ class TypeChecker {
     int nat_ok = 0, string_ok = 0;  // shape checked: 0 not yet, 1 fine, 2 not the usual one
     NameIdx bool_true = kNo, bool_false = kNo;
     NameIdx eager_reduce = kNo;  // eagerReduce, a hint (infer_app)
-    NameIdx ops[kNumGmpOps] = {};  // the names of kGmpOps (None if absent)
-    int trusted[kNumGmpOps] = {};  // fingerprint checked: 0 not yet, 1 Lean's own, 2 not
+    // By GmpOp: the name of each function (None if absent), and whether its
+    // fingerprint is checked: 0 not yet, 1 Lean's own, 2 not.
+    NameIdx ops[kNumGmpOps] = {};
+    int trusted[kNumGmpOps] = {};
   };
-  bool gmp_trusted(int op);
+  bool gmp_trusted(GmpOp op);
   const LitConsts& lit_consts();
   const Decl* visible_decl(NameIdx name) const;
   void check_nat_type();

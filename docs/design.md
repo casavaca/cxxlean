@@ -491,3 +491,23 @@ making them.
 Instructions and peak memory on Init and the arena tests stayed the same;
 the hot functions compile to the same machine code, except
 infer_type_core, which grew by 28 instructions.
+
+## Q3. The GMP functions named by a GmpOp
+
+The kernel computes fourteen Nat functions with GMP when their arguments
+are literals (`Nat.sub 5 3` is 2 at once), but only for the declarations
+whose fingerprint is Lean's own: a forged `Nat.add` could prove `4 = 0`.
+The function was a number, which meant three things kept apart by hand: a
+table of names, the cases of a `switch` that computes, and the table's
+length, 14. Someone inserting a name in the middle of the table would
+have the fingerprint of `Nat.sub` checked, by name, and `case 1` compute
+what was now another function: `5 - 3` would be 15, with no error, and
+`decide` could prove something false. Claude found this when I asked for
+a second review along the lines of Q2.
+
+Each function is now a `GmpOp`, and its name, its trust and its
+computation are all found by the op. A `GmpOp` without a name does not
+compile, and one missing from the `switch` is warned about. The
+fingerprints Init gives are the same as before, and so are the time and
+memory; computing the wrong thing for `Nat.sub` makes the arena's good
+`nat-lit-sub` fail.
