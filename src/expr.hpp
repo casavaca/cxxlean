@@ -184,8 +184,9 @@ class Exprs {
   // that export ids and new nodes live side by side.
   explicit Exprs(Export& ex) : ex_(ex) {}
 
-  // The raw node, for code that treats the fields a and b by position.
-  const ExprNode& operator[](Idx e) const { return ex_.exprs[e]; }
+  // The raw node, for code that treats the fields a and b by position. A
+  // copy: making a node may grow the table under a reference.
+  ExprNode operator[](Idx e) const { return ex_.exprs[e]; }
   ExprKind kind(Idx e) const { return ex_.exprs[e].kind; }
 
   // --- reading fields by name ----------------------------------------------
@@ -210,10 +211,19 @@ class Exprs {
   NameIdx proj_sname(Idx e) const { return NameIdx{ex_.extra[ex_.exprs[e].b]}; }
   uint32_t proj_idx(Idx e) const { return ex_.extra[ex_.exprs[e].b + 1]; }
   Idx proj_expr(Idx e) const { return ex_.exprs[e].a; }
-  // The digits of a NatLit, or the text of a StrLit.
-  const std::string& lit_value(Idx e) const {
+  // The text of a StrLit. `strings` stops growing once the file is read, so
+  // the reference stays valid.
+  const std::string& str_value(Idx e) const {
     const ExprNode& n = ex_.exprs[e];
-    return n.kind == ExprKind::NatLit ? ex_.nat_lits[n.a] : ex_.strings[n.a];
+    if (n.kind != ExprKind::StrLit) throw std::logic_error("str_value of a term that is not a StrLit");
+    return ex_.strings[n.a];
+  }
+  // The digits of a NatLit. A copy: making a literal grows `nat_lits`, which
+  // would leave a reference into it dangling.
+  std::string nat_digits(Idx e) const {
+    const ExprNode& n = ex_.exprs[e];
+    if (n.kind != ExprKind::NatLit) throw std::logic_error("nat_digits of a term that is not a NatLit");
+    return ex_.nat_lits[n.a];
   }
 
   // All fields of a Lam or Pi at once (its name is not kept, see ExprNode):

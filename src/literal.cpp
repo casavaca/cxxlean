@@ -164,7 +164,7 @@ void TypeChecker::count_lit_step() {
 Idx TypeChecker::nat_lit_to_constructor(Idx e) {
   check_nat_type();
   count_lit_step();
-  const mpz_class v(x_.lit_value(e));
+  const mpz_class v(x_.nat_digits(e));
   if (v == 0) return x_.constant(lit_.zero, {});
   return x_.app(x_.constant(lit_.succ, {}), x_.nat_lit(mpz_class(v - 1).get_str()));
 }
@@ -173,7 +173,7 @@ Idx TypeChecker::nat_lit_to_constructor(Idx e) {
 // characters read as UTF-8 code points.
 Idx TypeChecker::string_lit_to_constructor(Idx e) {
   check_string_type();
-  const std::string& s = x_.lit_value(e);
+  const std::string& s = x_.str_value(e);
   std::vector<uint32_t> cps;
   for (size_t i = 0; i < s.size();) {
     const unsigned char b = s[i];
@@ -194,16 +194,16 @@ Idx TypeChecker::string_lit_to_constructor(Idx e) {
 
 // 0, or Nat.zero.
 bool TypeChecker::is_nat_zero(Idx t) {
-  if (x_.kind(t) == ExprKind::NatLit) return x_.lit_value(t) == "0";
+  if (x_.kind(t) == ExprKind::NatLit) return x_.nat_digits(t) == "0";
   return x_.kind(t) == ExprKind::Const && x_.const_name(t) == lit_consts().zero;
 }
 
 // For n + 1 written as a literal or as Nat.succ n: n. kNone otherwise.
 Idx TypeChecker::is_nat_succ(Idx t) {
   if (x_.kind(t) == ExprKind::NatLit) {
-    if (x_.lit_value(t) == "0") return kNone;
+    if (x_.nat_digits(t) == "0") return kNone;
     count_lit_step();
-    return x_.nat_lit(mpz_class(mpz_class(x_.lit_value(t)) - 1).get_str());
+    return x_.nat_lit(mpz_class(mpz_class(x_.nat_digits(t)) - 1).get_str());
   }
   if (x_.kind(t) == ExprKind::App && x_.kind(x_.app_fn(t)) == ExprKind::Const &&
       x_.const_name(x_.app_fn(t)) == lit_consts().succ)
@@ -254,7 +254,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
   // A literal, or Nat.zero: its value.
   auto value = [&](Idx t, mpz_class& v) {
     if (x_.kind(t) == ExprKind::NatLit) {
-      v = mpz_class(x_.lit_value(t));
+      v = mpz_class(x_.nat_digits(t));
       return true;
     }
     v = 0;

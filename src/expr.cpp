@@ -520,8 +520,8 @@ uint32_t Exprs::struct_hash(Idx e) {
       h = mix(mix(mix(h, struct_hash(let_type(e))), struct_hash(let_value(e))), struct_hash(let_body(e)));
       break;
     case ExprKind::Proj: h = mix(mix(mix(h, std::to_underlying(proj_sname(e))), proj_idx(e)), struct_hash(proj_expr(e))); break;
-    case ExprKind::NatLit:
-    case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(lit_value(e))); break;
+    case ExprKind::NatLit: h = mix(h, std::hash<std::string>{}(ex_.nat_lits[n.a])); break;
+    case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(ex_.strings[n.a])); break;
     case ExprKind::MData: h = struct_hash(n.a); break;
   }
   const uint32_t r = static_cast<uint32_t>(h) | 1;  // never 0, which marks "not computed"
@@ -556,8 +556,8 @@ bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
     case ExprKind::Proj:
       r = proj_sname(a) == proj_sname(b) && proj_idx(a) == proj_idx(b) && is_equal(proj_expr(a), proj_expr(b), lv);
       break;
-    case ExprKind::NatLit:
-    case ExprKind::StrLit: r = lit_value(a) == lit_value(b); break;
+    case ExprKind::NatLit: r = ex_.nat_lits[m.a] == ex_.nat_lits[n.a]; break;
+    case ExprKind::StrLit: r = ex_.strings[m.a] == ex_.strings[n.a]; break;
     case ExprKind::MData: r = is_equal(m.a, n.a, lv); break;
   }
   if (r) equal_.insert(key, 0);

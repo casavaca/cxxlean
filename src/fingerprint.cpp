@@ -125,8 +125,8 @@ Hash TypeChecker::expr_fp(Idx e, uint32_t block) {
       h.tag("let").hash(expr_fp(x_.let_type(e), block)).hash(expr_fp(x_.let_value(e), block));
       h.hash(expr_fp(x_.let_body(e), block));
       break;
-    case ExprKind::NatLit: h.tag("natlit").str(x_.lit_value(e)); break;
-    case ExprKind::StrLit: h.tag("strlit").str(x_.lit_value(e)); break;
+    case ExprKind::NatLit: h.tag("natlit").str(x_.nat_digits(e)); break;
+    case ExprKind::StrLit: h.tag("strlit").str(x_.str_value(e)); break;
     case ExprKind::Proj:
       h.tag("proj");
       ref_fp(h, x_.proj_sname(e), block);
