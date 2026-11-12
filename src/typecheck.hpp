@@ -135,7 +135,9 @@ class TypeChecker {
     return d.kind == DeclKind::Induct && d.ctors.size() == 1 && d.num_indices == 0 && !d.is_rec;
   }
   // `type : Prop`. `type` must be a type.
-  bool is_prop(Idx type);
+  bool is_prop(Idx type) { return is_prop_level(ensure_sort(infer(type))); }
+  // `Sort u` is Prop.
+  bool is_prop_level(Idx u);
 
   Idx infer_type_core(Idx e, bool infer_only);
   Idx infer_const(Idx e, bool infer_only);

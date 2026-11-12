@@ -252,12 +252,12 @@ Idx TypeChecker::ensure_sort(Idx t) {
   throw KernelError("type expected");
 }
 
-bool TypeChecker::is_prop(Idx type) {
+bool TypeChecker::is_prop_level(Idx u) {
   // The level must be zero up to normalization: `Sort (imax 1 0)` is Prop
   // without being written `Sort 0`. The official kernel notes that a purely
   // syntactic test here is unsound: it would let a projection take data out
   // of a proof.
-  return lv_.kind(lv_.normalize(ensure_sort(infer(type)))) == LevelKind::Zero;
+  return lv_.kind(lv_.normalize(u)) == LevelKind::Zero;
 }
 
 Idx TypeChecker::ensure_pi(Idx t) {
