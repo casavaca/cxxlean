@@ -47,7 +47,7 @@ every call: one `malloc` per entry, one `free` when it went away. perf put
 Now each walk keeps one table from call to call: open addressing, with all
 entries in one array. Emptying it bumps a generation number; entries of
 older generations count as empty. Later every cache moved to the same
-table (`IdxMap`, `src/expr.hpp`).
+table (`IdxMap`, `src/idx_map.hpp`).
 
 Init: 254 s → 92 s; later, for the caches, 24 s → 19 s.
 
