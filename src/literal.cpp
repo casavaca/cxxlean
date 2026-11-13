@@ -98,7 +98,7 @@ void TypeChecker::check_nat_type() {
   const LitConsts& c = lit_consts();
   const Decl* nat = visible_decl(c.nat);
   if (!nat) throw KernelError("a Nat literal needs Nat declared before it");
-  if (lit_.nat_ok == 0) {
+  if (lit_.nat_ok == Known::NotYet) {
     const Idx Nat = x_.constant(c.nat, {});
     const Decl* zero = find_decl(c.zero);
     const Decl* succ = find_decl(c.succ);
@@ -107,9 +107,9 @@ void TypeChecker::check_nat_type() {
                     nat->ctors[1] == c.succ && x_.is_equal(nat->type.as_written(), x_.sort(lv_.succ(Levels::zero())), lv_) &&
                     zero && x_.is_equal(zero->type.as_written(), Nat, lv_) && succ &&
                     x_.is_equal(succ->type.as_written(), x_.arrow(Nat, Nat), lv_);
-    lit_.nat_ok = ok ? 1 : 2;
+    lit_.nat_ok = ok ? Known::Yes : Known::No;
   }
-  if (lit_.nat_ok == 2) throw NotImplemented("literals: Nat is not the usual inductive type");
+  if (lit_.nat_ok == Known::No) throw NotImplemented("literals: Nat is not the usual inductive type");
 }
 
 // String.ofList : List Char → String, Char.ofNat : Nat → Char, and List with
@@ -119,7 +119,7 @@ void TypeChecker::check_string_type() {
   const LitConsts& c = lit_consts();
   for (NameIdx n : {c.string, c.of_list, c.chr, c.of_nat, c.list, c.nil, c.cons})
     if (!visible_decl(n)) throw KernelError("a String literal needs String, Char and List declared before it");
-  if (lit_.string_ok == 0) {
+  if (lit_.string_ok == Known::NotYet) {
     const Idx type = x_.sort(lv_.succ(Levels::zero()));
     const Idx Nat = x_.constant(c.nat, {}), String = x_.constant(c.string, {}), Char = x_.constant(c.chr, {});
     const Idx list_char = x_.app(x_.constant(c.list, {Levels::zero()}), Char);
@@ -142,9 +142,9 @@ void TypeChecker::check_string_type() {
     ok = ok && x_.is_equal(find_decl(c.string)->type.as_written(), type, lv_) && x_.is_equal(find_decl(c.chr)->type.as_written(), type, lv_) &&
          x_.is_equal(find_decl(c.of_list)->type.as_written(), x_.arrow(list_char, String), lv_) &&
          x_.is_equal(find_decl(c.of_nat)->type.as_written(), x_.arrow(Nat, Char), lv_);
-    lit_.string_ok = ok ? 1 : 2;
+    lit_.string_ok = ok ? Known::Yes : Known::No;
   }
-  if (lit_.string_ok == 2) throw NotImplemented("literals: String, Char or List are not the usual ones");
+  if (lit_.string_ok == Known::No) throw NotImplemented("literals: String, Char or List are not the usual ones");
 }
 
 Idx TypeChecker::infer_lit(Idx e) {
@@ -236,13 +236,13 @@ bool TypeChecker::gmp_trusted(GmpOp op) {
   const size_t k = std::to_underlying(op);
   const Decl* d = visible_decl(lit_consts().ops[k]);
   if (!d) return false;
-  if (lit_.trusted[k] == 0) {
+  if (lit_.trusted[k] == Known::NotYet) {
     const std::string hex = to_hex(decl_fingerprint(ex_.index_of(*d)));
-    lit_.trusted[k] = 2;
+    lit_.trusted[k] = Known::No;
     for (const NatFingerprint& f : kNatFingerprints)
-      if (gmp_name(op) == std::string(f.op) && hex == f.hex) lit_.trusted[k] = 1;
+      if (gmp_name(op) == std::string(f.op) && hex == f.hex) lit_.trusted[k] = Known::Yes;
   }
-  return lit_.trusted[k] == 1;
+  return lit_.trusted[k] == Known::Yes;
 }
 
 // The official reduce_nat: Nat.succ n, and the functions of GmpOp on two

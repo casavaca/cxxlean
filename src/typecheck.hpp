@@ -221,19 +221,24 @@ class TypeChecker {
   // AddInductive, the official add_inductive_fn, does the work.
   void check_inductive(uint32_t block);
   friend class AddInductive;
+  // A yes-or-no question asked once, the first time it is needed, and then
+  // remembered: NotYet until then. Is Nat the usual inductive type? Is the
+  // declaration of Nat.add Lean's own?
+  enum class Known : uint8_t { NotYet, Yes, No };
   // literal.cpp: Nat and String literals.
   struct LitConsts {
     bool found = false;
     static constexpr NameIdx kNo = NameIdx::None;
     NameIdx nat = kNo, zero = kNo, succ = kNo, string = kNo, of_list = kNo, chr = kNo, of_nat = kNo, list = kNo,
             nil = kNo, cons = kNo;
-    int nat_ok = 0, string_ok = 0;  // shape checked: 0 not yet, 1 fine, 2 not the usual one
+    // Whether Nat, and String with Char and List, are the usual types.
+    Known nat_ok = Known::NotYet, string_ok = Known::NotYet;
     NameIdx bool_true = kNo, bool_false = kNo;
     NameIdx eager_reduce = kNo;  // eagerReduce, a hint (infer_app)
     // By GmpOp: the name of each function (None if absent), and whether its
-    // fingerprint is checked: 0 not yet, 1 Lean's own, 2 not.
+    // fingerprint is Lean's own (gmp_trusted).
     NameIdx ops[kNumGmpOps] = {};
-    int trusted[kNumGmpOps] = {};
+    Known trusted[kNumGmpOps] = {};
   };
   bool gmp_trusted(GmpOp op);
   const LitConsts& lit_consts();
@@ -264,7 +269,10 @@ class TypeChecker {
   Hash block_fp(uint32_t b);
   void ref_fp(struct Hasher& h, NameIdx name, uint32_t block);
   void header_fp(struct Hasher& h, const Decl& d);
-  std::vector<uint8_t> fp_state_;  // 0 not yet, 1 being computed, 2 done
+  // Where decl_fingerprint is with each declaration. Computing: it is on the
+  // way, so meeting the declaration again is a cycle.
+  enum class FpState : uint8_t { NotYet, Computing, Done };
+  std::vector<FpState> fp_state_;
   std::vector<Hash> fp_;
   std::unordered_map<uint64_t, Hash> expr_fp_;  // key: (block + 1) << 32 | node
   std::unordered_map<Idx, Hash> level_fp_;

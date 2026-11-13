@@ -511,3 +511,10 @@ compile, and one missing from the `switch` is warned about. The
 fingerprints Init gives are the same as before, and so are the time and
 memory; computing the wrong thing for `Nat.sub` makes the arena's good
 `nat-lit-sub` fail.
+
+The same review found that whether a function is trusted was an `int`, 0
+not yet checked, 1 Lean's own, 2 not; while next to it, the state of a
+fingerprint was 0 not yet, 1 being computed, 2 done. A 2 that means "no"
+in one and "done" in the other is easy to swap, and in the first it is
+the line between trusting a forged `Nat.add` or not. They are now two
+enums, `Known` (NotYet, Yes, No) and `FpState` (NotYet, Computing, Done).

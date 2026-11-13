@@ -183,14 +183,14 @@ Hash TypeChecker::block_fp(uint32_t b) {
 
 Hash TypeChecker::decl_fingerprint(DeclIdx di) {
   if (fp_state_.size() < ex_.decls.size()) {
-    fp_state_.resize(ex_.decls.size(), 0);
+    fp_state_.resize(ex_.decls.size(), FpState::NotYet);
     fp_.resize(ex_.decls.size());
   }
   const uint32_t i = std::to_underlying(di);
-  if (fp_state_[i] == 2) return fp_[i];
+  if (fp_state_[i] == FpState::Done) return fp_[i];
   // A declaration that reaches itself through others: not Lean's.
-  if (fp_state_[i] == 1) return sha256("a cycle");
-  fp_state_[i] = 1;
+  if (fp_state_[i] == FpState::Computing) return sha256("a cycle");
+  fp_state_[i] = FpState::Computing;
   const Decl& d = ex_.decl(di);
   Hasher h;
   switch (d.kind) {
@@ -224,7 +224,7 @@ Hash TypeChecker::decl_fingerprint(DeclIdx di) {
       break;
   }
   fp_[i] = h.done();
-  fp_state_[i] = 2;
+  fp_state_[i] = FpState::Done;
   return fp_[i];
 }
 
