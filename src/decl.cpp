@@ -60,7 +60,7 @@ void TypeChecker::check_decl_core(DeclIdx i) {
   lparams_ = &d.lparams;
   safety_ = d.safety;
   visible_ = std::to_underlying(i);  // the declarations before this one
-  caches_.reset<CacheId::Check>();
+  caches_.reset<CacheId::Check>();  // see CacheId::Check (cache.hpp)
   lit_steps_ = 0;
 
   for (size_t j = 0; j < d.lparams.size(); ++j)

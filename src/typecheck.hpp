@@ -279,7 +279,10 @@ class TypeChecker {
   std::unordered_map<uint32_t, Hash> block_fp_;
   // These caches outlive the declaration being checked, so they may only
   // hold nodes that do too: those made before it began (check_decl drops
-  // the rest). The table sizes then; everything is older outside check_decl.
+  // the rest). decl_start_ is the table sizes when the current, or the
+  // last, declaration began; before the first one, every node is older.
+  // After a declaration it stays as it was, which errs on the safe side: a
+  // node made since, outside any declaration, is refused, though it lasts.
   Exprs::Mark decl_start_{SIZE_MAX, SIZE_MAX, 0, 0, 0};
   void ensure_lasting(Idx node, size_t start, const char* what) const {
     if (node >= start) throw std::logic_error(std::string("fingerprint of a ") + what + " the declaration made");

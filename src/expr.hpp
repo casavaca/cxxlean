@@ -6,8 +6,9 @@
 //     binder i levels further out. In `fun x => fun y => x`, the body `x` is
 //     `bvar 1`. Indices make alpha-equivalent terms identical.
 //   * A free variable (FVar) stands for a variable that is in scope but has
-//     no binder in the term itself. It has an entry in the local context with
-//     its name and type.
+//     no binder in the term itself. It has an entry in the local context
+//     with its type (and its value, for a `let` variable); names are not
+//     kept, as the kernel never needs them.
 //
 // The checker never looks inside a binder while its variable is still a
 // BVar. To go under `fun x : A => b`, it makes a fresh FVar `x : A` and

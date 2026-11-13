@@ -44,11 +44,19 @@ namespace cxxlean {
 
 enum class CacheId : uint8_t {
   // The type of a term: `3` -> `Nat`. A term always has the same type, free
-  // variables too, as an FVar's type never changes after it is made. Check
-  // is for check (infer_only false), InferOnly for infer; they are apart
-  // because whether a term checks depends on the declaration (a universe
-  // parameter may be declared in one and not in another), so check_decl
-  // empties Check for each declaration.
+  // variables too, as an FVar's type never changes after it is made.
+  //
+  // Check holds the types found by check (infer_only false), which checked
+  // the term on the way; InferOnly those found by infer, which did not. So
+  // an answer from InferOnly must not tell check that a term is well typed:
+  // with P : Prop, infer takes `id P P` and gives P, never looking at the
+  // second argument, but check must find that P is not a proof of P.
+  //
+  // And whether a term checks depends on the declaration being checked:
+  // the universe parameters it declares (lparams_), the declarations before
+  // it (visible_), and whether it is safe (safety_). Every cache is emptied
+  // after a declaration (decl.cpp); check_decl_core empties Check before
+  // one too, for a test or a tool that checked terms outside any.
   Check,
   InferOnly,
   // whnf and whnf_core of a term: `(fun x => x) 3` -> `3`. A term always
