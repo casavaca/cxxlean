@@ -297,10 +297,17 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
   return r;
 }
 
-// Forgets the wide ranges (Export::wide_ranges) of nodes from `from` on.
-void Exprs::drop_wide_ranges(size_t from) {
+// What the tables beside the nodes hold past the mark: the fields in
+// Export::extra, the digits of NatLits, the locals, the wide ranges and the
+// structural hashes. truncate and compact both drop the nodes past a mark,
+// and then this, so a new side table is added here, once.
+void Exprs::drop_side_tables(const Mark& m) {
+  ex_.extra.resize(m.extra);
+  ex_.nat_lits.resize(m.nat_lits);
+  locals_.resize(m.locals);
   for (auto it = ex_.wide_ranges.begin(); it != ex_.wide_ranges.end();)
-    it = it->first >= from ? ex_.wide_ranges.erase(it) : std::next(it);
+    it = it->first >= m.exprs ? ex_.wide_ranges.erase(it) : std::next(it);
+  if (struct_hash_.size() > m.exprs) struct_hash_.resize(m.exprs);
 }
 
 void Exprs::truncate(const Mark& m) {
@@ -321,11 +328,7 @@ void Exprs::truncate(const Mark& m) {
     }
   }
   interned_.reset();
-  ex_.extra.resize(m.extra);
-  ex_.nat_lits.resize(m.nat_lits);
-  locals_.resize(m.locals);
-  drop_wide_ranges(m.exprs);
-  if (struct_hash_.size() > m.exprs) struct_hash_.resize(m.exprs);
+  drop_side_tables(m);
   equal_.reset();
 }
 
@@ -449,11 +452,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   } else {
     ex_.exprs.resize(base);
   }
-  ex_.extra.resize(m.extra);
-  ex_.nat_lits.resize(m.nat_lits);
-  locals_.resize(m.locals);
-  drop_wide_ranges(base);
-  if (struct_hash_.size() > base) struct_hash_.resize(base);
+  drop_side_tables(m);
 
   // 4. Put the kept nodes back, in the same order: node i lands at to_ + i.
   for (size_t k = 0; k < kept.size(); ++k) {
@@ -481,8 +480,9 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   for (Idx* r : roots) *r = moved(*r);
   std::vector<uint64_t> equal;
   equal_.for_each([&](uint64_t key, Idx) {
-    const Idx a = moved(static_cast<Idx>(key >> 32)), b = moved(static_cast<Idx>(key));
-    if (a != kNone && b != kNone) equal.push_back((uint64_t{a} << 32) | b);
+    const auto [t, s] = pair_nodes(key);
+    const Idx a = moved(t), b = moved(s);
+    if (a != kNone && b != kNone) equal.push_back(pair_key(a, b));
   });
   equal_.reset();
   for (uint64_t key : equal) equal_.insert(key, 0);
@@ -531,7 +531,7 @@ uint32_t Exprs::struct_hash(Idx e) {
 bool Exprs::is_equal(Idx a, Idx b, const Levels& lv) {
   if (a == b) return true;
   if (struct_hash(a) != struct_hash(b)) return false;
-  const uint64_t key = (uint64_t{a} << 32) | b;
+  const uint64_t key = pair_key(a, b);  // equal is symmetric: one key for both orders
   if (equal_.contains(key)) return true;
   const ExprNode m = ex_.exprs[a], n = ex_.exprs[b];
   if (m.kind != n.kind) return false;

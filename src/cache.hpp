@@ -31,6 +31,11 @@
 // the others (collect.cpp): every entry follows its nodes, or goes when one
 // is dropped. Both walk all the caches (reset_all, relocate), so a new CacheId
 // cannot be left out.
+//
+// The keys are made by tagged_key and pair_key (idx_map.hpp), and taken
+// apart by tagged_node and pair_nodes. One more memo uses them outside
+// Caches: Exprs::equal_, is_equal's set of pairs found equal, a Pair set
+// that Exprs empties in truncate and moves in compact (expr.cpp).
 #pragma once
 
 #include <array>
@@ -93,21 +98,6 @@ constexpr KeyKind key_kind(CacheId id) {
     case CacheId::Count: break;
   }
   std::unreachable();
-}
-
-// A NodeAndTag key: the node in the high 32 bits, the tag in the low ones.
-inline uint64_t tagged_key(Idx node, uint32_t tag) { return (uint64_t{node} << 32) | tag; }
-inline Idx tagged_node(uint64_t key) { return static_cast<Idx>(key >> 32); }
-inline uint32_t tagged_tag(uint64_t key) { return static_cast<uint32_t>(key); }
-
-// A Pair key, for the pair in either order: the smaller node in the high 32
-// bits. pair_key(9, 8) == pair_key(8, 9) == 0x00000008'00000009.
-inline uint64_t pair_key(Idx t, Idx s) {
-  if (t > s) std::swap(t, s);
-  return (uint64_t{t} << 32) | s;
-}
-inline std::pair<Idx, Idx> pair_nodes(uint64_t key) {
-  return {static_cast<Idx>(key >> 32), static_cast<Idx>(key)};
 }
 
 class Caches {

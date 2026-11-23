@@ -312,7 +312,7 @@ class Exprs {
   Idx push_with_extra(ExprNode n, std::initializer_list<Idx> fields);
   // The nodes among a node's fields (Exprs::compact).
   int children(const ExprNode& n, Idx out[3]) const;
-  void drop_wide_ranges(size_t from);
+  void drop_side_tables(const Mark& m);
   uint64_t node_hash(const ExprNode& n) const;
   bool same_node(const ExprNode& n, Idx other) const;
   Interner interned_;  // the nodes made since the last truncate
@@ -326,7 +326,7 @@ class Exprs {
 
   Export& ex_;
   std::vector<Local> locals_;
-  IdxMap equal_;  // is_equal: pairs found equal
+  IdxMap equal_;  // is_equal: pairs found equal, a set of pair_key (idx_map.hpp)
   // Poisoned build: the first mark truncate went back to. Dropped nodes
   // stay dead above it until they take too much room (truncate).
   Mark poison_floor_{SIZE_MAX, 0, 0, 0, 0};

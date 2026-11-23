@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 
@@ -115,5 +116,21 @@ class IdxMap {
   bool off_ = false;
   std::unordered_map<uint64_t, Idx> ref_;  // the test build's reference
 };
+
+// Keys made of two 32-bit numbers (cache.hpp).
+// A NodeAndTag key: the node in the high 32 bits, the tag in the low ones.
+inline uint64_t tagged_key(Idx node, uint32_t tag) { return (uint64_t{node} << 32) | tag; }
+inline Idx tagged_node(uint64_t key) { return static_cast<Idx>(key >> 32); }
+inline uint32_t tagged_tag(uint64_t key) { return static_cast<uint32_t>(key); }
+
+// A Pair key, for the pair in either order: the smaller node in the high 32
+// bits. pair_key(9, 8) == pair_key(8, 9) == 0x00000008'00000009.
+inline uint64_t pair_key(Idx t, Idx s) {
+  if (t > s) std::swap(t, s);
+  return (uint64_t{t} << 32) | s;
+}
+inline std::pair<Idx, Idx> pair_nodes(uint64_t key) {
+  return {static_cast<Idx>(key >> 32), static_cast<Idx>(key)};
+}
 
 }  // namespace cxxlean

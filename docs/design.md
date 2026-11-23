@@ -518,3 +518,27 @@ fingerprint was 0 not yet, 1 being computed, 2 done. A 2 that means "no"
 in one and "done" in the other is easy to swap, and in the first it is
 the line between trusting a forged `Nat.add` or not. They are now two
 enums, `Known` (NotYet, Yes, No) and `FpState` (NotYet, Computing, Done).
+
+## Q4. One place for what lies beside the nodes
+
+A node keeps some of its fields in tables beside the node table: a
+`Const`'s levels and a `Let`'s value in `Export::extra`, a `NatLit`'s
+digits in `nat_lits`, an `FVar`'s type in `locals_`, and, per node, its
+wide loose-bvar range and its structural hash. Two places drop the nodes
+past a mark, `truncate` (after a declaration) and `compact` (inside one),
+and each cut these tables back by its own copy of the same five lines. A
+new side table added to one copy and not the other would keep entries for
+nodes that are gone, and give them to the next node at the same `Idx`.
+Both now call `drop_side_tables(mark)`.
+
+The memo of `is_equal`, the pairs of terms found equal, is the one cache
+that is not in `Caches` (Q2): it belongs to `Exprs`, which `Caches` is
+built on. Its key, `(a << 32) | b`, was made in `is_equal` and taken apart
+in `compact`, by hand in each place. A slip there would leave a pair
+"equal" after its terms moved, and `is_equal` is what checks that an
+exported recursor is the one the kernel builds: a forged recursor could
+pass. It now uses `pair_key` and `pair_nodes`, which moved from
+`cache.hpp` to `idx_map.hpp` so that both can use them, and `cache.hpp`
+says where this memo lives. `pair_key` puts the smaller node first, so a
+pair found equal is found in either order.
+Claude found both in its second review of the code.
