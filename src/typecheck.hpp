@@ -333,6 +333,7 @@ class TypeChecker {
   bool try_eta_expansion(Idx t, Idx s) { return try_eta_expansion_core(t, s) || try_eta_expansion_core(s, t); }
   bool try_eta_struct_core(Idx t, Idx s);
   bool try_eta_struct(Idx t, Idx s) { return try_eta_struct_core(t, s) || try_eta_struct_core(s, t); }
+  bool is_unit_like(Idx type);
   bool is_def_eq_unit_like(Idx t, Idx s);
   LBool is_def_eq_offset(Idx t, Idx s);
   LBool try_string_lit_expansion(Idx t, Idx s);

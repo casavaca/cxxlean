@@ -33,3 +33,7 @@ have the details.
   own type.
 * November 2026: names and declaration indices got types of their own
   too (design.md Q1); building needs C++23 now.
+* December 2026: we took the wider unit-like rule from Lean's master
+  kernel (lean4#15372): two variables of a structure whose fields are
+  proofs or unit-like, or of a function type into one, are equal. Lean
+  4.35 rejects `(p q : α → Unit) : p = q := rfl`; we accept it now.

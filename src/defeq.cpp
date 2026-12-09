@@ -168,16 +168,69 @@ bool TypeChecker::try_eta_expansion_core(Idx t, Idx s) {
   return is_def_eq(t, x_.binder(ExprKind::Lam, domain, x_.app(s, x_.bvar(0)), info));
 }
 
-// Unit eta: a structure with no fields has exactly one element, so any two
-// terms of that type are equal (for example any two `u v : Unit`).
+// A type is unit-like when it has exactly one element. Two kinds are:
+//
+//   ① a structure whose every field is a proof or of a unit-like type,
+//       after the parameters are put in:
+//         structure Foo (A B : Type) where
+//           foo : B          -- Foo Nat Unit: yes, Foo Nat Nat: no
+//           baz : True
+//   ② a function type whose codomain is unit-like:  α → β → Unit
+//
+// Any two elements of such a type are equal by rules we already have.
+// For ①, structure eta and then proof irrelevance or ① again, field by
+// field: p ≡ Bar.mk p.1 ≡ Bar.mk q.1 ≡ q. For ②, eta and then the
+// codomain: p ≡ fun x => p x ≡ fun x => q x ≡ q. Def eq needs the rule
+// because those rules only start from a side that is already `S.mk ...`
+// or `fun x => ...`; for two variables p and q it would never try them.
+//
+// The test computes, and cannot be a flag on the declaration: whether
+// Foo is unit-like depends on its arguments, and a type may show its Pi
+// or structure only after whnf (`id (α → id Unit)`). It ends: a field of
+// a non-recursive structure has a type declared before the structure.
+// As in the official kernel (lean4#15372).
+bool TypeChecker::is_unit_like(Idx type) {
+  // ②: take off the arrows. Later domains and the codomain may mention
+  // the arguments, so each gets a variable.
+  Idx t = whnf(type);
+  while (x_.kind(t) == ExprKind::Pi) {
+    const auto [domain, body, info] = x_.binder_of(t);
+    t = whnf(x_.instantiate(body, x_.push_local(domain, kNone, info)));
+  }
+
+  // ①: t is `S a₁ … aₙ` for a structure S. Put the aᵢ in for the
+  // parameters of `S.mk : (params) → (f₀ : A₀) → (f₁ : A₁ f₀) → … → S params`.
+  const Idx S_const = x_.get_app_fn(t);
+  if (x_.kind(S_const) != ExprKind::Const) return false;
+  const Decl* S = find_decl(x_.const_name(S_const));
+  if (!S || !is_non_rec_structure(*S)) return false;
+  const AppArgs args = x_.get_app_args(t);
+  const Decl* mk = find_decl(S->ctors[0]);
+  if (!mk || !admitted(*mk) || args.size() != S->num_params) return false;
+  Idx r = x_.instantiate_lparams(type_of(*mk), mk->lparams, x_.const_levels(S_const), lv_);
+  for (const Idx a : args) {
+    r = whnf(r);
+    if (x_.kind(r) != ExprKind::Pi) return false;
+    r = x_.instantiate(x_.binding_body(r), a);
+  }
+
+  // Each field: a proof, or of a unit-like type. A later field's type may
+  // mention this one, so it gets a variable too.
+  for (uint32_t i = 0; i < mk->num_fields; ++i) {
+    r = whnf(r);
+    if (x_.kind(r) != ExprKind::Pi) return false;
+    const auto [domain, body, info] = x_.binder_of(r);
+    if (!is_prop(domain) && !is_unit_like(domain)) return false;
+    r = x_.instantiate(body, x_.push_local(domain, kNone, info));
+  }
+  return true;
+}
+
+// Unit eta: t ≡ s when their type is unit-like (above), so it has only one
+// element. Both must have that type: check s's type too.
 bool TypeChecker::is_def_eq_unit_like(Idx t, Idx s) {
   const Idx t_type = whnf(infer(t));
-  const Idx f = x_.get_app_fn(t_type);
-  if (x_.kind(f) != ExprKind::Const) return false;
-  const Decl* I = find_decl(x_.const_name(f));
-  if (!I || !is_non_rec_structure(*I)) return false;
-  const Decl* ctor = find_decl(I->ctors[0]);
-  if (!ctor || ctor->num_fields != 0) return false;
+  if (!is_unit_like(t_type)) return false;
   return is_def_eq(t_type, infer(s));
 }
 

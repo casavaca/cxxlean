@@ -20,4 +20,8 @@ $T/bin/lean -o Eager.olean Eager.lean
 $T/bin/leanexport Eager -- under_let closed > eager.ndjson
 $T/bin/lean -o EtaMajor.olean EtaMajor.lean
 $T/bin/leanexport EtaMajor -- prodMajorNoWhnf andMajorEta andMajorNoWhnf > eta_major.ndjson
-rm Recursors.olean Quot.olean Literals.olean Nested.olean Eager.olean EtaMajor.olean
+$T/bin/lean -o UnitLike.olean UnitLike.lean
+$T/bin/leanexport UnitLike -- bar_eq foo_unit_eq dep_eq fn_eq arrow_eq id_arrow_eq > unit_like.ndjson
+$T/bin/leanexport UnitLike -- foo_nat_eq > unit_like_foo_nat.ndjson
+$T/bin/leanexport UnitLike -- bool_wrap_eq > unit_like_bool_wrap.ndjson
+rm Recursors.olean Quot.olean Literals.olean Nested.olean Eager.olean EtaMajor.olean UnitLike.olean

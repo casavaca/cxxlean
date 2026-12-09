@@ -21,6 +21,11 @@ official kernel: what is right is accepted and what is wrong rejected,
 and where the official kernel rejects something right, cxxlean may
 accept it.
 
+Some rules come from Lean's master kernel, after 4.35. Any two terms of
+a unit-like type are equal, and unit-like covers more types there
+(lean4#15372): a structure whose fields are all proofs or unit-like, and
+a function type into a unit-like type.
+
 ## Results
 
 TODO: copy, or link to, the arena's results.

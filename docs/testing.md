@@ -9,12 +9,12 @@ the evidence that it rejects what is wrong and accepts what is right.
 `ctest --test-dir build` runs one test program per part of the kernel:
 expressions (instantiate, abstract, compaction), type inference and def
 eq, universe levels, inductive types, recursors, Quot, literals, nested
-inductives, the eager mode of `decide`, and structure eta in iota. Their
-inputs are written in Lean (`tests/lean/*.lean`, exported by
-`tests/lean/export.sh`): cxxlean must generate exactly Lean's own
-recursors for them, and each test also breaks the export (a recursor
-with a rule too few, a constructor with a field too many, ...) and
-expects a rejection.
+inductives, the eager mode of `decide`, structure eta in iota, and
+unit-like types. Their inputs are written in Lean (`tests/lean/*.lean`,
+exported by `tests/lean/export.sh`): cxxlean must generate exactly
+Lean's own recursors for them, and each test also breaks the export (a
+recursor with a rule too few, a constructor with a field too many, ...)
+and expects a rejection.
 
 ## The arena's tests
 

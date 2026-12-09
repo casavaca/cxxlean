@@ -27,7 +27,7 @@ void check(bool ok, const std::string& what) {
   }
 }
 
-Decl& decl(Export& ex, const std::string& name) {
+[[maybe_unused]] Decl& decl(Export& ex, const std::string& name) {
   for (Decl& d : ex.decls)
     if (ex.name_to_string(d.name) == name) return d;
   std::printf("no declaration %s\n", name.c_str());
