@@ -298,6 +298,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
     case GmpOp::Lor: mpz_ior(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
     case GmpOp::Xor: mpz_xor(r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t()); break;
     case GmpOp::ShiftLeft:  // a * 2^b
+      if (a == 0) break;    // 0 * 2^b = 0, however big b is
       if (!b.fits_ulong_p()) throw NotImplemented("literals: a number too big to compute");
       check_size(abits + b.get_ui());
       mpz_mul_2exp(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
@@ -307,9 +308,13 @@ Idx TypeChecker::reduce_nat(Idx e) {
       else mpz_fdiv_q_2exp(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
       break;
     case GmpOp::Pow:
+      if (a <= 1) {         // 1^b = 1 and 0^b = 0 (but 0^0 = 1), however big b is
+        r = (a == 0 && b != 0) ? 0 : 1;
+        break;
+      }
       if (!b.fits_ulong_p()) throw NotImplemented("literals: a number too big to compute");
       // b alone first: abits * b could overflow.
-      if (a > 1) check_size(b.get_ui() > kMaxNatBytes * 8 ? b.get_ui() : abits * b.get_ui());
+      check_size(b.get_ui() > kMaxNatBytes * 8 ? b.get_ui() : abits * b.get_ui());
       mpz_pow_ui(r.get_mpz_t(), a.get_mpz_t(), b.get_ui());
       break;
     case GmpOp::Count: std::unreachable();
