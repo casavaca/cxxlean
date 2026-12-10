@@ -37,3 +37,6 @@ have the details.
   kernel (lean4#15372): two variables of a structure whose fields are
   proofs or unit-like, or of a function type into one, are equal. Lean
   4.35 rejects `(p q : α → Unit) : p = q := rfl`; we accept it now.
+* December 2026: we drew the tutorial. 37 figures (tools/figures.py)
+  replace most of its text trees, traces and tables, and a new subsection
+  covers structure eta and unit-like types in def eq.

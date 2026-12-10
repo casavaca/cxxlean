@@ -9,13 +9,102 @@ how to write down a variable, to a checker that gives the right answers,
 though slowly and using a lot of memory. [design.md](design.md)
 picks up from there: what was changed to make it fast and small, and why.
 
-Each part starts from a small example, worked by hand the way the kernel
-works it. The questions marked *You might ask* are ones that came up while
-cxxlean was being written.
+§0 names the words everything else uses, and ends with a map of the
+whole kernel. Each part after it starts from the question that leads
+there, shows the answer mostly in figures, on a small example worked by
+hand the way the kernel works it, and ends with what is still missing.
+The questions marked *You might ask* are ones that came up while cxxlean
+was being written.
+
+## 0. Terms and types
+
+Everything the kernel looks at is a *term*: a number, a function, a
+type, a proof. Every term has a *type*, which Lean shows with `#check`:
+
+```lean
+#check 2                            -- 2 : Nat
+#check Nat.succ 2                   -- Nat.succ 2 : Nat
+#check fun (a : Nat) => Nat.succ a  -- … : Nat → Nat
+#check Nat                          -- Nat : Type
+#check Nat → Nat                    -- Nat → Nat : Type
+#check Type                         -- Type : Type 1
+#check (1 = 1)                      -- 1 = 1 : Prop
+#check (rfl : 1 = 1)                -- rfl : 1 = 1
+```
+
+`a : T` reads "a has type T". A type is a term too, so it has a type of
+its own: `Nat : Type`, `Type : Type 1`. A term whose type is a *Sort*
+(`Prop`, `Type`, `Type 1`, …) is called a *type*.
+
+**Proofs are terms.** `1 = 1` is a type whose type is `Prop`: a
+*proposition*. A *proof* of it is a term of that type: `rfl : 1 = 1`. So
+checking a proof is checking a type: does this term have the type it
+claims? That one question is the kernel's whole job.
+
+**Three kinds of "is".** "Is" can mean three different things, so this
+document writes which:
+
+| written | read as | found by |
+|---|---|---|
+| `def a := 1` | a is *defined as* 1 | its declaration |
+| `a : Nat` | a *has type* Nat | infer |
+| `a ≡ 1` | a and 1 are *equal*, once computed | def eq |
+
+`a` is 1 and `a` is Nat are both true, in different senses: `a ≡ 1` and
+`a : Nat`.
+
+**Two uses of ":".** The colon itself is used two ways, with the weight
+on different sides:
+
+| written | what it says | what matters |
+|---|---|---|
+| `2 : Nat` | a claim: the term `2` has type `Nat` | the term, `2`; infer checks the claim |
+| `fun (a : Nat) => …` | a *binder*: a new variable, of type `Nat` | the type, `Nat`; `a` is only a label |
+
+The label really is only a label: the kernel does not keep it. It stores
+`fun (a : Nat) => Nat.succ a` as a Lam with `Nat` and a body that says
+"the variable of this binder" by a number, not by `a` (§2). The names
+in this document are there for us to read.
+
+**The shapes of a term.** A term is built from a few kinds of node, and
+the kernel has a rule for each kind:
+
+| shape | example | what it is |
+|---|---|---|
+| Const | `Nat.succ`, `rfl` | a name, declared earlier in the file |
+| App | `Nat.succ 2` | a function applied to an argument |
+| Lam | `fun (a : Nat) => Nat.succ a` | a function |
+| Pi | `(a : Nat) → Nat` | a function type: what a function takes and gives back |
+| Sort | `Prop`, `Type` | a type of types |
+| BVar | the `a` in that Lam's body | a variable bound by a Lam or a Pi |
+
+Literals, `let` and projections come later.
+
+**Shape is not type.** The shape is what a term looks like; its type is
+what infer says. A function is any term whose type is a Pi, whatever its
+shape:
+
+| term | shape | type |
+|---|---|---|
+| `Nat.succ` | Const | `Nat → Nat` |
+| `Nat.add 1` | App | `Nat → Nat` |
+| `fun a => Nat.succ a` | Lam | `Nat → Nat` |
+| `Nat → Nat` | Pi | `Type` |
+
+Three functions, and one Lam among them. A Pi is a term too, with a type
+of its own.
+
+**The map.** The rest follows one question down, is this proof right,
+until every part of it has an answer:
+
+![The map: one question, split into the parts of the kernel](figures/map.svg)
 
 ## 1. Three questions
 
-Here is a definition and a theorem about it:
+*check*
+
+The top of the map: is this proof right? Here is a definition and a
+theorem about it:
 
 ```lean
 def twice (f : List Nat → List Nat) (x : List Nat) : List Nat :=
@@ -29,52 +118,67 @@ To accept `t`, the kernel asks three kinds of question, and everything
 else in this document is one of them. Write `L` for the left side,
 `twice (List.cons 1) (twice (List.cons 2) [])`.
 
-**infer: what is the type of this term?** In full, the proof is `@rfl
-(List Nat) L`, and its type is `L = L`: `rfl` proves that a term equals
-itself. To find it, infer goes through the term; for each function applied
-to an argument, it finds the type of the function, then the type of the
-argument, and checks that the second is what the first asks for. Each of
-those is infer again, so it goes all the way down:
+**infer: what is the type of this term?** infer computes a type; it is
+not told what to expect. To check `t`, the kernel infers the type of the
+proof, then compares it with the stated type `L = [1, 1, 2, 2]` (that
+comparison is def eq, below).
 
+The proof is `rfl`, a function with two arguments that Lean fills in for
+you:
+
+```lean
+rfl : {α : Type} → {a : α} → a = a
 ```
-infer(@rfl (List Nat) L)
-  infer(rfl): {α : Type} → {a : α} → a = a
-  infer(List Nat): Type ✓
-  infer(L)
-    infer(twice): (List Nat → List Nat) → List Nat → List Nat
-    infer(List.cons 1): List Nat → List Nat ✓
-    infer(twice (List.cons 2) []): List Nat ✓
-    = List Nat ✓
-  = L = L
-```
+
+"Give me a type `α` and an `a : α`, and I give back a proof of `a = a`."
+In full, the proof is `@rfl (List Nat) L`: a function applied to two
+arguments. infer finds its type in the same steps at every function
+applied to arguments, numbered in the figure:
+
+* **1**: infer the function. Its type is a Pi (blue), one box per
+  argument it takes, and one for what it returns.
+* **2, 3**: infer each argument, and check that its type is what the Pi
+  asks for there (≡ ✓).
+* **4**: the result is what the Pi returns, with the arguments put in.
+
+To infer an argument is to infer again, so it goes all the way down: the
+lower half is infer(L).
+
+![infer of @rfl (List Nat) L, step by step](figures/infer.svg)
 
 It finds the type of every subterm, but computes none: infer never finds
 out what `L` *is*.
 
-**whnf: what is this term, at its head, once computed?**
+**Two modes.** The checks (≡ ✓) are what make infer a checker: a term
+from the file may be wrong, and a wrong argument is caught there. But
+the kernel also builds terms of its own, from terms already checked: a
+subterm, a body with a value put in, the result of whnf. Their arguments
+are known to fit, so infer skips the checks, and with them the infer of
+each argument. This is *infer_only*. In cxxlean, `check` infers a term
+from the file with the checks, and `infer` infers a term already known
+to be well typed, without them.
 
-```
-twice (List.cons 1) (twice (List.cons 2) [])
-  -- unfold twice
-(fun f x => f (f x)) (List.cons 1) (twice (List.cons 2) [])
-  -- put the arguments in
-List.cons 1 (List.cons 1 (twice (List.cons 2) []))
-  -- List.cons is a constructor: stop
-```
+![infer_only of @rfl (List Nat) L](figures/infer-only.svg)
 
-This is *weak head normal form*: only the head, the function at the front,
-is computed, as far as it will go. Here it stops at a constructor; it
-would also stop at a variable or an `axiom`, which have nothing to unfold.
-The inner `twice (List.cons 2) []` is left as it was. whnf has found out
-that `L` is a `List.cons` with first element `1`, and nothing more.
+The lower half of the first figure is gone: infer_only never looks at
+`L`.
 
-**def eq: are these two terms the same, once computed?** The theorem says
-the type of `rfl` is `L = [1, 1, 2, 2]`; infer found `L = L`. The kernel
-compares the two. Where they differ, `L` against `[1, 1, 2, 2]`, it
-computes the head of `L` as whnf would, compares the heads (both
-`List.cons`), and goes into the arguments: `1` against `1`, then the rest
-of the list against the rest. The inner `twice` is unfolded only when the
-comparison reaches it.
+**whnf: what is this term, at its head, once computed?** Draw a term
+as its *head*, the function at the front, followed by its arguments:
+
+![whnf of L, step by step](figures/whnf.svg)
+
+This is *weak head normal form*: only the head is computed, as far as it
+will go. Here it stops at a constructor; it would also stop at a variable
+or an `axiom`, which have nothing to unfold. whnf has found out that `L`
+is a `List.cons` with first element `1`, and nothing more.
+
+**def eq: are these two terms the same, once computed?** infer found
+`L = L`; the theorem says `L = [1, 1, 2, 2]`. The kernel compares the
+two, pair by pair as written; where a pair differs, it computes both
+heads, as whnf would, and compares again.
+
+![def eq of L = L against L = [1, 1, 2, 2]](figures/defeq.svg)
 
 So: **whnf computes the head of a term. def eq decides how much to
 compute, goes into the arguments, and has a few rules of its own that make
@@ -82,7 +186,18 @@ two terms equal without computing. infer finds types, and calls def eq
 whenever two of them must agree.** Each part below says which of the three
 it is about. Mixing them up is the commonest way to get lost.
 
+**Still missing:** how all this is written down, as data a program can walk (§2).
+
 ## 2. Writing down a term
+
+*check › infer › terms*
+
+§1 ran infer, whnf and def eq on `t` by hand, on terms as Lean prints
+them. A program needs them written down: as data it can walk, compare
+and change. Two things go wrong with the obvious way, text with names:
+equal terms look different, and putting one term into another can
+capture a variable. And there are millions of terms, so they must be
+small.
 
 ### Names get in the way
 
@@ -94,18 +209,14 @@ fun y => y
 ```
 
 A checker that compares terms should see them as equal, but they are
-written differently. Worse, names go wrong when you substitute. Take
+written differently. Worse, names go wrong when you substitute. `fun x =>
+fun y => x` takes `x` and returns the constant function "always `x`".
+Apply it to a variable that happens to be called `y` too:
 
-```lean
-fun x => fun y => x
-```
+![Capture: the outer y is caught by the inner binder](figures/capture.svg)
 
-a function that takes `x` and returns the constant function "always `x`".
-Apply it to `y`, some variable that happens to be called `y` too. Putting
-`y` in for `x`, naively, gives `fun y => y`: the identity. The outer `y` has
-been *captured* by the inner binder. The right answer is "the function
-that always returns the outer `y`", and to write it you would have to
-rename the inner `y` first.
+The outer `y` has been *captured* by the inner binder. To get it right,
+you would have to rename the inner binder first, every time.
 
 ### Count binders instead
 
@@ -113,25 +224,20 @@ The fix, due to de Bruijn, is to drop names from bound variables
 altogether. A variable is written as a number: how many binders you cross,
 going outwards, before you reach the one that bound it.
 
-```
-fun x => x                 fun => #0
-fun x => fun y => x        fun => fun => #1
-fun x => fun y => y        fun => fun => #0
-```
+![de Bruijn indices: a variable is a count of binders](figures/debruijn.svg)
 
-In the second line, `x` sits under two binders; its own is one further
-out than the nearest, so it is `#1`. Now `fun x => x` and `fun y => y` are
-both `fun => #0`: equal terms are equal text. And there is nothing to
-capture, because there are no names.
+Equal terms are now equal text, and there is nothing to capture, because
+there are no names.
 
 A number like `#1` is a *bound variable*, a `BVar` in the kernel. The
 binder keeps the name only so that Lean can print the term back to you.
 
-### What the kernel reads
+### What the kernel reads, and how it keeps it
 
-Lean hands the kernel a whole library in one file that
-[lean4export](https://github.com/leanprover/lean4export) writes. Here is a
-small definition, and the lines of its export that make it up:
+Terms arrive as numbered nodes, one per line of the file that
+[lean4export](https://github.com/leanprover/lean4export) writes, and the
+kernel keeps them as they are. A small definition, and the lines that
+make it up:
 
 ```lean
 def two : Nat := Nat.succ (Nat.succ Nat.zero)
@@ -146,90 +252,96 @@ def two : Nat := Nat.succ (Nat.succ Nat.zero)
     {"def": {"name": "two", "type": 1, "value": 37}}
 ```
 
-Each line is one node, with its number in front. (A sketch of the real
-lines: there the number is a field of the line, names are numbered too,
-and the lines in between declare `Nat` itself, which `two` uses.)
+(A sketch: in the real lines the number is a field, names are numbered
+too, and the lines in between declare `Nat` itself.) A node refers to its
+children by number, a child comes before its parent, and a subterm used
+twice is written once:
 
-A node refers to its children by number, and a child always comes before
-its parent. A subterm used twice is written once: both App nodes point at
-node 11, `Nat.succ`. As a tree, the value of `two` is
+![The nodes of two, in a table and as a tree](figures/node-table.svg)
 
-```
-37 App
- ├─ 11 Nat.succ
- └─ 36 App
-     ├─ 11 Nat.succ
-     └─ 6  Nat.zero
-```
-
-and its type is node 1, `Nat`.
-
-### Nodes in a table
-
-cxxlean keeps the nodes as they are. All of them live in one array, and a
-term is the index of its root node in that array: an `Idx`, a 32-bit
-number. Node 37 in the file is entry 37 in the array. Making a new term
-means adding a node at the end and getting its index back; a node never
-changes after it is made.
-
-The children of a node are read through functions named as in the
-official kernel (`src/expr.hpp`):
+In cxxlean all nodes live in one array, and a term is the index of its
+root node: an `Idx`, a 32-bit number. Node 37 in the file is entry 37 in
+the array. A new term is a node added at the end; a node never changes
+after it is made. The children are read through functions named as in
+the official kernel (`src/expr.hpp`):
 
 ```cpp
-x_.app_fn(e)          // f, for e = f a
+// e = f a
+x_.app_fn(e)          // f
 x_.app_arg(e)         // a
-x_.binding_domain(e)  // A, for e = fun (x : A) => b
+
+// e = fun (x : A) => b
+x_.binding_domain(e)  // A
 x_.binding_body(e)    // b
 ```
 
+### infer, shape by shape
+
+infer looks at a term's shape and applies that shape's rule. In cxxlean
+that is one `switch` (`src/typecheck.cpp`, simplified), and the next four
+sections fill it in, case by case:
+
+```cpp
+switch (x_.kind(e)) {
+  case ExprKind::Const: return infer_const(e);         // §3
+  case ExprKind::Lam:   return infer_lambda(e);        // §4
+  case ExprKind::FVar:  return x_.local(e).type;       // §4
+  case ExprKind::BVar:  throw KernelError("loose");    // §4: never
+  case ExprKind::App:   return infer_app(e);           // §5
+  case ExprKind::Sort:  return sort(succ(level(e)));   // §6
+  case ExprKind::Pi:    return infer_pi(e);            // §6
+  // literals §14; let and projections: the same idea
+}
+```
+
+Each case may call infer again on the parts, so a term is inferred from
+its leaves up. Two cases need more than infer: App has to compare types
+(def eq, §8), and to see a Pi it may have to compute (whnf, §7).
+
+**Still missing:** the cases of that switch, from the leaves up: constants first (§3).
+
 ## 3. Constants
 
-### What a declaration records
+*check › infer › Const*
 
-```lean
-def two : Nat := Nat.succ (Nat.succ Nat.zero)
-axiom k : List Nat → List Nat
-```
+§2 ended with infer's switch, still empty. The first case to fill is
+the leaves of a term, the constants. infer of `@rfl (List Nat) L` began
+with infer of `rfl`, and `rfl` is only a name: nothing in the term says
+what its type is. That was written once, in the declaration of `rfl`,
+earlier in the file.
 
-```
-         name   type                  value
-def      two    Nat                   Nat.succ (Nat.succ Nat.zero)
-axiom    k      List Nat → List Nat   (none)
-```
+### Look it up
 
-A theorem is like a def. An axiom has no value: that is why whnf is stuck
-on it. cxxlean keeps each declaration as a `Decl` (`src/export.hpp`):
+The kernel keeps every declaration in a table, and infer of a constant
+reads the type off its row:
+
+![infer of a constant: find its row, read its type](figures/decl-table.svg)
+
+A theorem is recorded like a def. In cxxlean a row is a `Decl`
+(`src/export.hpp`, simplified):
 
 ```cpp
 struct Decl {
-  DeclKind kind;             // Def, Thm, Axiom, ...
-  Idx name;
-  std::vector<Idx> lparams;  // universe parameters, below
-  Idx type;
-  Idx value;                 // Def, Thm only
+  DeclKind kind;                 // Def, Thm, Axiom, ...
+  NameIdx name;
+  std::vector<NameIdx> lparams;  // universe parameters, below
+  Unchecked type;                // as read from the file
+  Unchecked value;               // Def, Thm, Opaque only
   // ... more for inductive types, later
 };
-```
-
-### infer of a constant
-
-**infer.** A constant is a name; its type is in its declaration.
-
-```
-infer(two)
-  find_decl(two) ─▶ Decl { name two, type Nat, ... }
-  = Nat
 ```
 
 ```cpp
 // src/typecheck.cpp, simplified
 Idx TypeChecker::infer_const(Idx e) {
-  const Decl* d = find_decl(x_.const_name(e));
+  const Decl* d = find_decl(x_.const_name(e));  // its row
   if (!d) throw KernelError("unknown constant");
-  return x_.instantiate_lparams(d->type, d->lparams,
-                                x_.const_levels(e), lv_);
+  return x_.instantiate_lparams(type_of(*d),    // its type
+                                d->lparams, x_.const_levels(e), lv_);
 }
 ```
+
+`type_of` reads the type of a declaration already checked (§9).
 
 The real function also checks that the constant is given as many universe
 levels as it has parameters, and that it is declared before the
@@ -238,33 +350,31 @@ declaration being checked, so nothing can use itself or a later one.
 
 ### Universe parameters
 
-The example from here on, the identity function:
+Some declarations work at every rung of the ladder (§6), with one
+declaration for all of them; each use says which rung. The example from
+here on is Lean's own identity function, from its prelude:
 
 ```lean
-def idd.{u} {α : Sort u} (a : α) : α := a
+#print id
+-- def id.{u} : {α : Sort u} → α → α := fun {α} a => a
 
-#check @idd.{0}   -- ∀ {α : Prop}, α → α
-#check @idd.{1}   -- {α : Type} → α → α
+#check @id.{0}   -- ∀ {α : Prop}, α → α
+#check @id.{1}   -- {α : Type} → α → α
 ```
 
-`u` is a *universe parameter*: one `idd` for every `Sort u`. A use names
+`u` is a *universe parameter*: one `id` for every `Sort u`. A use names
 the level, and infer puts it in (`instantiate_lparams`):
 
-```
-declared:  idd.{u} : {α : Sort u} → α → α
-used:      idd.{1}
-                        u := 1
-type:      {α : Sort 1} → α → α  =  {α : Type} → α → α
-```
+![infer of id.{1}: look up, then put the level in](figures/infer-const.svg)
 
-(`Sort 0` is `Prop`, `Sort 1` is `Type`; §6.)
+(`Prop` is another name for `Sort 0`, and `Type` for `Sort 1`; §6.)
 
 Why put it in? Because the type is about to be compared with others.
 Leave it as declared, and the first argument already fails:
 
 ```
-infer(@idd.{1} Nat)
-  infer(idd.{1}) = {α : Sort u} → α → α     -- as declared
+infer(@id.{1} Nat)
+  infer(id.{1}) = {α : Sort u} → α → α     -- as declared
   argument Nat : Type, which is Sort 1
   the Pi wants Sort u
   Sort 1 ≡ Sort u?   no: u is a parameter, not 1
@@ -275,7 +385,7 @@ the type has to say so: `{α : Sort 1} → α → α`, and then `Nat` fits.
 The same holds for a level computed from parameters. `Prod.{u, v}` makes
 a type in `Type (max u v)`; used as `Prod.{0, 1}`, that is `Type (max 0
 1)`, and to compare it with anything the kernel must work out that
-`max 0 1` is `1`.
+`max 0 1` equals `1`.
 
 *You might ask: `List.{u}` and `Prod.{u, v}` both have a `u`; the same
 one?* No: a parameter belongs to its declaration, like a function's
@@ -283,8 +393,10 @@ argument name.
 
 ### instantiate_lparams, by hand
 
-A level can sit in two kinds of node: a `Sort`, and a constant used at
-some level, like `List.{u}`. `instantiate_lparams` walks the term and
+We want the type with the level put in wherever it occurs, without
+copying the parts that hold no level. A level can sit in two kinds of
+node: a `Sort`, and a constant used at some level, like `List.{u}`.
+`instantiate_lparams` walks the term and
 changes those two; every other node is rebuilt only if one of its
 children changed. Take `List.length` (Lean names its parameter `u_1`):
 
@@ -293,16 +405,7 @@ children changed. Take `List.length` (Lean names its parameter `u_1`):
 #check @List.length.{0}   -- {α : Type} → List.{0} α → Nat
 ```
 
-```
-before                     u := 0      after
-Pi {α}                                 Pi {α}          new
- ├─ Sort (u+1)                          ├─ Sort 1      new
- └─ Pi                                  └─ Pi          new
-     ├─ App                                 ├─ App     new
-     │   ├─ List.{u}                        │   ├─ List.{0}  new
-     │   └─ #0                              │   └─ #0  same node
-     └─ Nat                                 └─ Nat     same node
-```
+![instantiate_lparams on List.length's type: new nodes and shared ones](figures/lparams.svg)
 
 `#0` and `Nat` hold no level, so they come back as the same index, and
 the new tree shares them with the old one. A node changes when something
@@ -312,7 +415,7 @@ that, are new nodes.
 ```cpp
 // src/expr.cpp, simplified
 Idx Exprs::instantiate_lparams_go(Idx e) {
-  if (const Idx* r = lp_done_.find(e)) return *r;  // done before
+  if (const Idx* r = lp_done_.find(e)) return *r;  // memoized
   Idx r = e;
   switch (kind(e)) {
     case ExprKind::Sort: {               // Sort l: replace in l
@@ -337,9 +440,6 @@ Idx Exprs::instantiate_lparams_go(Idx e) {
 }
 ```
 
-`lp_done_` remembers each node's result, so a subterm used in many places
-is walked once.
-
 Inside a level the walk is the same (`Levels::instantiate`): a parameter
 becomes its level, and a `succ`, `max` or `imax` with a changed part is
 rebuilt, simplified on the way:
@@ -351,152 +451,153 @@ rebuilt, simplified on the way:
 
 `max u v` at u = 0, v = 1 is rebuilt as `1`, not as `max 0 1`.
 
+**Still missing:** the cases with a binder, where a variable's type lies outside the term being looked at (§4).
+
 ## 4. Going under a binder
 
-### Lam is a value, Pi is its type
+*check › infer › Lam*
+
+A constant's type is looked up. The next case, a `fun`, is harder: its
+type depends on the type of its body, and the body uses a variable whose
+type is written outside it, on the binder. To work on the body, the
+kernel has to go under the binder.
+
+### Lam and Pi: a function, and the type of a function
+
+Of the shapes in §0, this section is about two, up close. (A function
+need not be a Lam, §0; eta, §8, is the rule that bridges the two:
+`Nat.succ ≡ fun x => Nat.succ x`.)
 
 ```lean
-fun (a : Nat) => a     -- a function: a Lam
-Nat → Nat              -- its type: a Pi
+fun (a : Nat) => Nat.succ a      -- a Lam
+(a : Nat) → Nat                  -- a Pi
+#check fun (a : Nat) => Nat.succ a   -- Nat → Nat
 ```
 
-```
-Lam                    Pi
- ├─ Nat   a's type      ├─ Nat   argument's type
- └─ #0    body          └─ Nat   result's type
-```
-
-Same shape: the argument's type, and a body. In a Pi, the body is the
-type of the result, and it may use the argument. idd's value and type:
-
-```lean
-fun {α : Sort u} => fun (a : α) => a
-{α : Sort u} → (a : α) → α
-```
+A *Lam* is a function: a term you can apply to an argument, and it
+computes, `(fun a => Nat.succ a) 2 ≡ Nat.succ 2`. A *Pi* is a type: the
+type of such functions, saying what they take and what they give back.
+The Lam has the Pi as its type:
 
 ```
-Lam {α}                Pi {α}
- ├─ Sort u              ├─ Sort u
- └─ Lam (a)             └─ Pi (a)
-     ├─ #0   α              ├─ #0   α
-     └─ #0   a              └─ #1   α
+fun (a : Nat) => Nat.succ a  :  (a : Nat) → Nat
 ```
 
-The last line: in the value the body is `a`, one binder out, `#0`; in the
-type the result is `α`, two binders out, `#1`.
+A Pi's result type may use the argument, as in `(n : Nat) → Vec Nat n`.
+When it does not, Lean writes the Pi as an arrow: `Nat → Nat`.
 
-*You might ask: so idd's type is `Pi (Sort u) (Pi α α)`?* Yes:
+In the kernel both are one kind of node, with two parts: the argument's
+type, and a body. In a Lam the body is the value the function gives
+back; in a Pi it is the type of that value. id's value and its type:
+
+![id's value and type, with each binder's scope as a box](figures/lam-pi.svg)
+
+Each binder's scope is a box, and a bvar counts the boxes around it from
+the inside out. The type of `a` is inside α's box but not inside a's own,
+so its `#0` is α. The body is inside both: in the value it is `a`, the
+nearest, `#0`; in the type the result is `α`, one box further out, `#1`.
+
+*You might ask: so id's type is `Pi (Sort u) (Pi α α)`?* Yes:
 `Pi (Sort u) (Pi #0 #1)`.
 
 ### A loose bvar has no type
 
-**infer** of `fun (a : Nat) => Nat.succ a` needs the type of the body:
+**infer** works one subterm at a time: the type of `f a` comes from
+infer(f) and infer(a), each worked out on its own (§5). For
+`fun (a : Nat) => Nat.succ a`, whose type should be `(a : Nat) → Nat`,
+it needs the type of the body, `Nat.succ #0`, on its own. And there it
+gets stuck:
 
-```
-Nat.succ #0        -- #0: which binder? what type?
-```
+![A loose bvar: the body on its own](figures/loose.svg)
 
-Cut off from its binder, `#0` is *loose*: its type was on the binder.
-There are two ways to give it one.
+That is the conflict. infer wants to look at a subterm by itself, but a
+bvar means something only together with the binders around it: `#0` is
+"the variable of the first binder out", and its type was written on that
+binder. Cut off from its binder, `#0` is *loose*. There are two ways out:
+carry the binders along on the way down (Way 1), or give the variable a
+meaning of its own before going in (Way 2).
 
 ### Way 1: keep the numbers
 
 Keep a stack of the binder types, and read `#n` as "the entry n from the
-top". By hand, on idd's value:
+top". By hand, on id's value:
 
-```
-looking at                       stack, top first
-fun {α} => fun (a : #0) => #0
-  push α                         α : Sort u
-fun (a : #0) => #0
-  push a                         a : #0,  α : Sort u
-#0
-  top entry: a : #0
-```
+![Way 1: a stack of binder types, and the shift](figures/way1.svg)
 
-So `#0 : #0`? No. That `#0` was written at a's binder, where α is the
-nearest binder. At the body, a's binder is nearer, and α is `#1`:
+The same shift is owed by every type carried from one depth to another,
+to be compared or put in a result.
 
-```
-a : #0        written one binder out
-a : #1        read here: every loose bvar + 1
-```
+### Way 1, fixed
 
-Every lookup has to count how far down it is, and shift every loose bvar
-of the type by that much. So does every type carried from one depth to
-another, to be compared or put in a result. A shift too few, and `#1`
-points at a different variable: no error, just a wrong answer.
+Way 1 can be made to work: each time the walk goes under a binder, raise
+every bvar in the stack by 1, and lower them by 1 when it comes back out.
+Then every entry is always written as seen from where the walk stands,
+and `#n` is entry n as it is:
+
+![Way 1, fixed: shift the whole stack at every binder](figures/way1-fixed.svg)
+
+The counting has not gone away, only moved: every binder, in and out,
+rewrites the whole stack, and a type taken out of it still has to be
+shifted wherever it is carried. Way 2 drops the counting instead.
 
 ### Way 2: give the variable a name
 
 Replace `#0` once, on the way in, by a *free variable* (`FVar`): a name,
 whose type goes in a table, the *local context*.
 
-```
-looking at                       local context
-fun {α} => fun (a : #0) => #0
-  #0 := FVar α                   α : Sort u
-fun (a : α) => #0
-  #0 := FVar a                   α : Sort u,  a : α
-a
-  look up a: α
-```
-
-No counting: `a` is `a` at every depth, and so is `α`. A term with no
-loose bvars means the same wherever it is, so it can be compared,
-remembered and put anywhere as it is.
+![Way 2: free variables and a local context](figures/way2.svg)
 
 The price is one walk over the body per binder, to put the FVar in
 (`instantiate`, `src/expr.cpp`), and one more at the end to take it out
 again (`abstract`), when a binder goes back around the result:
 
-```
-fun (a : Nat) => Nat.succ #0
-      │ instantiate: #0 := FVar a     context: a : Nat
-      ▼
-Nat.succ a
-      │ abstract a
-      ▼
-Nat.succ #0
-```
+![Going under a binder: instantiate, then abstract](figures/open-close.svg)
 
 `push_local` makes the FVar and its entry in the context. This is the
 *locally nameless* way: bound variables are numbers, free ones are names.
 The official kernel works this way, and so does `intro a` in a tactic
 proof: the goal loses its `∀ a : Nat`, and `a : Nat` is listed above it.
 
-### By hand: infer of idd's value
+### By hand: infer of id's value
+
+`infer_lambda` opens every binder of a run of funs, one pass of its loop
+each, then infers the body on its own, and wraps the answer back in Pis.
+The code, numbered, and the loop run on id's value:
+
+![infer_lambda on id's value, with its code](figures/infer-lambda.svg)
+
+<details><summary>The code, as text</summary>
 
 ```cpp
 // src/typecheck.cpp, simplified
 Idx TypeChecker::infer_lambda(Idx e) {
-  std::vector<Idx> xs;               // FVars, outermost first
-  while (x_.kind(e) == ExprKind::Lam) {
-    Idx d = instantiate(x_.binding_domain(e), xs);
-    xs.push_back(x_.push_local(d));  // new FVar of type d
-    e = x_.binding_body(e);
+  std::vector<Idx> xs;  // FVars, outermost first
+  while (x_.kind(e) == ExprKind::Lam) {                // 1
+    Idx d = instantiate(x_.binding_domain(e), xs);     // 2
+    xs.push_back(x_.push_local(d));                    // 3
+    e = x_.binding_body(e);                            // 4
   }
-  Idx b = instantiate(e, xs);
-  return x_.mk_pi(xs, infer(b));     // abstract xs, wrap in Pis
+  Idx b = instantiate(e, xs);                          // 5
+  return x_.mk_pi(xs, infer(b));                       // 6
 }
 ```
 
-```
-term                               local context
-fun {α : Sort u} => fun (a : #0) => #0
-  α := push_local(Sort u)          α : Sort u
-fun (a : α) => #0
-  a := push_local(α)               α : Sort u, a : α
-a
-  infer(a) = α                     (looked up)
-mk_pi [α, a] α
-  = {α : Sort u} → (a : α) → α
-```
+</details>
 
-That is idd's declared type, so `idd` checks: infer the value, compare
-with the declared type.
+`binding_domain` takes a binder's type and `binding_body` the rest. The
+type is instantiated with the FVars made so far, as it may use them: in
+pass 2, a's type `#0` becomes α. The answer is id's declared type, so
+id checks.
+
+**Still missing:** application, which joins the pieces (§5).
 
 ## 5. Applying a function
+
+*check › infer › App*
+
+With constants and funs, infer reaches every leaf of a term; what joins
+them is application, `f a`. §1 drew how infer handles it; here is the
+rule behind the drawing, and the code.
 
 ### The rule
 
@@ -517,41 +618,41 @@ Nat.succ Nat.zero : Nat
 When B does use x, the argument shows up in the result type:
 
 ```
-@idd.{1}         : {α : Type} → α → α
-@idd.{1} Nat     : (α → α) with Nat for α  =  Nat → Nat
+@id.{1}         : {α : Type} → α → α
+@id.{1} Nat     : (α → α) with Nat for α  =  Nat → Nat
 ```
 
-### By hand: idd applied
+### By hand: id applied
 
-`@idd.{1} Nat Nat.zero` is two App nodes. infer works bottom-up, each
-node's type from its children's:
+`@id.{1} Nat Nat.zero` is id applied to two arguments. infer does what
+§1 drew, and the numbers in the figure are the comments in the code:
 
-```
-App                       : Nat
- ├─ App                   : Nat → Nat
- │   ├─ idd.{1}           : {α : Type} → α → α
- │   └─ Nat               : Type          ✓ wanted Type
- └─ Nat.zero              : Nat           ✓ wanted Nat
-```
+![infer_app of @id.{1} Nat Nat.zero, with the code's names](figures/infer-app.svg)
 
 ```cpp
 // src/typecheck.cpp, simplified
-Idx TypeChecker::infer_app(Idx e) {
-  Idx f_type = ensure_pi(infer(x_.app_fn(e)));  // (x : A) → B
-  Idx a_type = infer(x_.app_arg(e));
-  if (!is_def_eq(a_type, x_.binding_domain(f_type)))  // a : A?
-    throw KernelError("application type mismatch");
-  return x_.instantiate(x_.binding_body(f_type),      // B, a for x
-                        x_.app_arg(e));
+Idx TypeChecker::infer_app(Idx e, bool infer_only) {
+  const AppArgs args = x_.get_app_args(e);
+  Idx t = infer(x_.get_app_fn(e));      // 1: f's type
+  for (const Idx a : args) {
+    t = ensure_pi(t);                   // (x : A) → B
+    if (!infer_only &&                  // 2, 3: a : A?
+        !is_def_eq(infer(a), x_.binding_domain(t)))
+      throw KernelError("application type mismatch");
+    t = x_.instantiate(x_.binding_body(t), a);  // 4: B, a for x
+  }
+  return t;
 }
 ```
 
 The ✓s are the `is_def_eq` calls. Here instantiate puts in the argument
-itself, `Nat`, not an FVar.
+itself, `Nat`, not an FVar. (The real code puts the arguments in only
+when it must, not one at a time, which saves remaking the rest of the
+type for every argument: design.md §17.)
 
 *You might ask: does infer always look at the argument?* When checking,
 yes. When the kernel only needs the type of a term it has already
-checked, it skips `a_type` and the comparison (`infer_only`).
+checked, it skips `a_type` and the comparison (`infer_only`, §1).
 
 ### When the function's type is not a Pi yet
 
@@ -570,7 +671,16 @@ then as above          : List Nat
 `ensure_pi` is where infer calls whnf: it needs a Pi, and has something
 that may compute to one.
 
+**Still missing:** the types of types, for Sort and Pi (§6); then the two helpers App leans on, whnf (§7) and def eq (§8).
+
 ## 6. What type is a type?
+
+*check › infer › Sort, Pi*
+
+Every case so far returned a type, and App checks one: the type of `a`
+against what `f` asks for. But a type is a term too. What is the type of
+`Nat`, of `Nat → Nat`, of `Type`? That is the last part of infer's
+switch: Sort and Pi.
 
 ### The ladder
 
@@ -586,7 +696,10 @@ have types too:
 The ladder does not stop at `Type : Type`: a type of all types makes a
 contradiction (Girard's paradox), so each rung needs one above it. In
 the kernel these are all one kind of node, `Sort u`, with a *universe
-level* u: `Prop` is `Sort 0`, `Type` is `Sort 1`, `Type 1` is `Sort 2`.
+level* u: `Prop` is another name for `Sort 0`, `Type` for `Sort 1`, and
+`Type 1` for `Sort 2`.
+
+![The universe ladder](figures/ladder.svg)
 
 **infer** of a Sort is one line:
 
@@ -596,14 +709,15 @@ Sort u  :  Sort (u+1)
 
 ### Where a Pi lives
 
-**infer** of a Pi: which rung is `α → α` on? Lean's answers:
+**infer** of a Pi: which rung is `α → α` on? Lean's answers, with every
+rung written as a Sort (`Prop` stands for `Sort 0`, `Type` for `Sort 1`):
 
-```lean
-#check (Nat → Nat)                  -- Type
-#check (Nat → Type)                 -- Type 1
-#check ({α : Type} → α → α)         -- Type 1
-#check (∀ {α : Prop}, α → α)        -- Prop
-```
+| the Pi `(x : A) → B` | A lives in | B lives in | the Pi lives in |
+|---|---|---|---|
+| `Nat → Nat` | `Sort 1` | `Sort 1` | `Sort 1` |
+| `Nat → Type` | `Sort 1` | `Sort 2` | `Sort 2` |
+| `{α : Type} → α → α` | `Sort 2` | `Sort 1` | `Sort 2` |
+| `∀ {α : Prop}, α → α` | `Sort 1` | **`Sort 0`** | **`Sort 0`** |
 
 The first three take the higher of the two rungs: a function from `Nat`
 (in `Type`) to `Type` (in `Type 1`) sits in `Type 1`. Any lower, and a
@@ -622,9 +736,9 @@ The rule, for `(x : A) → B` with `A : Sort u` and `B : Sort v`, is
 `Sort (imax u v)` (`infer_pi`). `imax u v` is the larger of the two,
 except that it is 0 when v is 0.
 
-### By hand: the type of idd's type
+### By hand: the type of id's type
 
-**infer** of idd's type, `{α : Sort u} → (a : α) → α`. Two binders, so two
+**infer** of id's type, `{α : Sort u} → (a : α) → α`. Two binders, so two
 imaxes, one per binder: each weighs where that binder's argument type
 lives against where the rest lives.
 
@@ -664,17 +778,10 @@ example : Sort (max 1 1) = Type := rfl
 ```
 
 `imax 1 0` is 0 and `max 1 1` is 1, but neither is written that way. So
-the kernel brings both sides to a normal form before comparing
-(`normalize`, `src/level.cpp`). For a level made of maxes: flatten the
-nested maxes into a list of terms, each a `base + k`; sort them; and drop
-any term covered by a larger one with the same base. For example,
+the kernel brings both sides to a normal form, and compares those
+(`normalize`, `src/level.cpp`):
 
-```
-max (max u v) (max (u+1) (v+1))
-  terms: u, v, u+1, v+1
-  u is covered by u+1, v by v+1
-  = max (u+1) (v+1)
-```
+![Normalizing max (max u v) (max (u+1) (v+1))](figures/normalize.svg)
 
 Two levels are equal when their normal forms are the same tree
 (`is_equivalent`).
@@ -684,25 +791,23 @@ u and v (try v = 0, then v ≠ 0), but their normal forms differ. That errs
 on the safe side. A checker that misses an equality rejects a good proof;
 it never accepts a bad one.
 
+**Still missing:** whnf, which §5 used to find a Pi (§7).
+
 ## 7. whnf
+
+*check › whnf*
+
+infer is complete, except where §5 leaned on two helpers: `ensure_pi`
+had to compute `Endo` to see a Pi, and the check of an argument compares
+two types. Both need a term computed, but only as far as its head. That
+is whnf.
 
 ### By hand
 
-**whnf** of `@idd _ twice (List.cons 1) []`: idd applied to `twice`,
+**whnf** of `@id _ twice (List.cons 1) []`: id applied to `twice`,
 and the result applied to two more arguments.
 
-```
-@idd _ twice (List.cons 1) []
-  head idd: a definition. Unfold it:
-(fun {α} a => a) _ twice (List.cons 1) []
-  head a fun: beta, two arguments at once:
-twice (List.cons 1) []
-  head twice: a definition. Unfold it:
-(fun f x => f (f x)) (List.cons 1) []
-  head a fun: beta:
-List.cons 1 (List.cons 1 [])
-  head List.cons: a constructor. Stop.
-```
+![whnf of @id _ twice (List.cons 1) [], step by step](figures/whnf-id.svg)
 
 Two kinds of step take turns:
 
@@ -718,6 +823,8 @@ The arguments are never looked at: `twice` went in as it was, and was
 only unfolded once it reached the head.
 
 ### The code: two functions
+
+![The whnf loop](figures/whnf-loop.svg)
 
 ```cpp
 // src/whnf.cpp, simplified
@@ -758,6 +865,20 @@ and the term is rebuilt around it.
 
 ### What unfolds
 
+Only a constant at the head, and only a `def` or a `theorem`: they have a
+value. What does not unfold, and so stops whnf:
+
+```
+axiom k           no value
+opaque o          a value, promised never to be unfolded
+Nat, List.cons    inductive types and constructors: no value
+x                 a variable
+Sort, Pi, fun     already as computed as they get
+```
+
+`instantiate_lparams` again (§3): `id.{1}` unfolds to id's value with
+u := 1.
+
 ```cpp
 // src/whnf.cpp, simplified
 Idx TypeChecker::unfold_definition(Idx e) {
@@ -767,21 +888,9 @@ Idx TypeChecker::unfold_definition(Idx e) {
   }
   const Decl* d = is_delta(e);          // a def or theorem constant
   if (!d) return kNone;
-  return x_.instantiate_lparams(d->value, d->lparams,
+  return x_.instantiate_lparams(value_of(*d), d->lparams,
                                 x_.const_levels(e), lv_);
 }
-```
-
-Only a constant at the head, and only a `def` or a `theorem`: they have a
-value. `instantiate_lparams` again (§3): `idd.{1}` unfolds to idd's
-value with u := 1. What does not unfold, and so stops whnf:
-
-```
-axiom k           no value
-opaque o          a value, promised never to be unfolded
-Nat, List.cons    inductive types and constructors: no value
-x                 a variable
-Sort, Pi, fun     already as computed as they get
 ```
 
 *You might ask: what is `MData` in the code?* Metadata the elaborator
@@ -793,7 +902,16 @@ keeps them apart?* What they return. infer returns the type of the
 term, and never unfolds anything, except to find a Pi (§5). whnf returns
 the same term, computed at the head, and never asks for a type.
 
+**Still missing:** comparing two terms (§8).
+
 ## 8. def eq
+
+*check › def eq*
+
+whnf computes one term. Now compare two: §5's argument check, `a`'s type
+against `A`, and §1's `L = L ≡ L = [1, 1, 2, 2]`. def eq decides whether
+two terms are the same once computed, using whnf, and computing as
+little as it can.
 
 ### Four steps, every time
 
@@ -801,20 +919,10 @@ the same term, computed at the head, and never asks for a type.
 of whole terms or of two arguments deep inside, runs the same four steps
 (`is_def_eq_core`, `src/defeq.cpp`):
 
-```
-t ≡ s ?
-1. quick: the same term?                 → equal
-   both Sorts? compare the levels (§6)
-   both fun, or both Pi? compare the
-   parts (below)
-2. whnf_core both sides: beta and the like,
-   no unfolding
-3. unfold a definition at a head, one
-   step, and go back to 1; until neither
-   head unfolds
-4. compare the heads, then the arguments
-   pair by pair, each by these four steps
-```
+![def eq: four steps](figures/defeq-steps.svg)
+
+In step 1, two Sorts compare their levels (§6), and two funs or two Pis
+compare their parts (below).
 
 ### By hand
 
@@ -861,12 +969,7 @@ def addTwo (x : List Nat) : List Nat := twice (List.cons 0) x
 -- height: twice 1, addTwo 2
 ```
 
-```
-addTwo [] ≡ twice (List.cons 0) []
-  3. addTwo is higher: unfold it
-     ⇒ twice (List.cons 0) []
-     1. the same. Equal, and twice never unfolded.
-```
+![Which side to unfold: the higher one](figures/height.svg)
 
 Unfolding `twice` on the right first would have computed both sides to
 the end. (An `abbrev` is unfolded before anything else; a theorem, and
@@ -905,8 +1008,8 @@ equal without computing (only def eq)
   eta     (fun x => Nat.succ x) ≡ Nat.succ
   proof irrelevance
           h₁ ≡ h₂, for any h₁ h₂ : p, p a Prop
-  (two more, structure eta and unit eta,
-   come with structures)
+  (two more, structure eta and unit-like
+   types, come with structures, §12)
 
 comparing
   congruence  f a ≡ g b, if f ≡ g and a ≡ b (step 4)
@@ -921,22 +1024,26 @@ the two sides still differ, and a rule says they are equal anyway.
 
 `fun x => Nat.succ x ≡ Nat.succ`:
 
-```
-1. not the same; a fun and a constant
-2. no change
-3. nothing to unfold (Nat.succ is a constructor)
-4. heads differ. Last rules: eta.
-   Make the constant a fun:
-     Nat.succ  ⇒  fun x => Nat.succ x
-   both fun: binders (step 1):
-     domains   Nat ≡ Nat        same
-     bodies, with a new FVar x in both:
-       Nat.succ x ≡ Nat.succ x  same
-   Equal.
-```
+![eta: fun x => Nat.succ x against Nat.succ](figures/eta.svg)
 
 The binder rule is §4 again: to compare two bodies, put the same FVar in
 both, then compare what comes out.
+
+*You might ask: the new body still has `Nat.succ` in it; why is it not
+wrapped again, and again?* Eta starts only when one side is a Lam and
+the other is not. After one wrap both sides are Lams, and the binder rule
+peels them together; the bodies, `Nat.succ x` on both sides, are not Lams,
+so eta does not start. (`Nat.succ x : Nat` is not even a function.) Each
+wrap is used up against one Lam of the other side, and there are only so
+many:
+
+```
+fun x y => f x y  ≡  f
+  eta:     f  ⇒  fun x => f x
+  binders: fun y => f x y  ≡  f x
+  eta:     f x  ⇒  fun y => f x y
+  binders: f x y  ≡  f x y      equal
+```
 
 ### By hand: proof irrelevance
 
@@ -945,12 +1052,7 @@ theorem a : 1 = 1 := rfl
 theorem b : 1 = 1 := Eq.refl 1
 ```
 
-```
-a ≡ b
-  infer(a) = 1 = 1, a Prop: a and b are proofs
-  infer(b) = 1 = 1          same proposition
-  Equal, without looking at the proofs.
-```
+![proof irrelevance: a against b](figures/proof-irrel.svg)
 
 This rule needs types, so here def eq calls infer. It is also why a
 theorem is unfolded last: its proof hardly ever matters.
@@ -959,21 +1061,21 @@ theorem is unfolded last: its proof hardly ever matters.
 equal is not compared again (`eqv_success_`), and neither is a pair of
 arguments that failed in step 3 (`eqv_failure_`).
 
+**Still missing:** the whole of it, on a declaration and on a file (§9).
+
 ## 9. Checking a declaration
+
+*check*
+
+infer, whnf and def eq are all there. Back to the top of the map: one
+declaration, then a whole file.
 
 ### By hand: t
 
 Back to §1. Accepting `t` takes four checks, each one of the three
 questions:
 
-```
-theorem t : L = [1, 1, 2, 2] := rfl
-
-1. infer(L = [1, 1, 2, 2]) = Prop     the type is a type ✓
-2. Prop: a theorem must state a proposition ✓
-3. infer(rfl) = L = L                  §1
-4. L = L ≡ L = [1, 1, 2, 2]            def eq, §8 ✓
-```
+![Checking theorem t: four steps](figures/check-decl.svg)
 
 The code is about as short (`src/decl.cpp`, simplified):
 
@@ -1010,13 +1112,16 @@ def loop : Nat := loop
 ```
 
 The value uses `loop`, which is not declared yet when `loop` is checked:
-rejected, "unknown constant loop (declared later)". Without this, `def
-bad : False := bad` would prove `False`. So there is no recursion in the
+rejected, "unknown constant loop (declared later)".
+
+![File order: each declaration sees only the ones before it](figures/file-order.svg)
+
+Without this, `def bad : False := bad` would prove `False`. So there is no recursion in the
 kernel's terms at all: Lean turns every recursive definition into one
 that uses a recursor (later).
 
 Universe levels are checked the same way: a declaration may only use its
-own parameters. `idd.{u}` with a `Sort v` somewhere inside is rejected.
+own parameters. `id.{u}` with a `Sort v` somewhere inside is rejected.
 
 ### The verdict
 
@@ -1035,22 +1140,23 @@ programs, not proofs (`unsafe def loop : False := loop` is fine in Lean),
 a safe declaration may not use them, and Lean's exporter leaves them out
 unless asked.
 
+**Still missing:** data: every `Nat` so far was assumed (§10).
+
 ## 10. Inductive types
 
-### Universes are lists
+*data › declare*
 
-§6 again, said another way. A universe is a list of its members:
+The kernel so far checks a language of functions and axioms: every
+`Nat` and `List` above was assumed. Data has to come from somewhere. A
+file adds a new type with an `inductive` declaration, and the kernel
+must check that it is safe: that no use of it can prove `False`.
 
-```
-Prop:    True, False, 1 = 1, …
-Type:    Nat, Bool, List Nat, Nat → Nat, …
-Type 1:  Type, Nat → Type, List Type, …
-```
+The checks are rules. Each one below comes as what it says, examples
+accepted and rejected, and how the kernel checks it. Why a rule is
+needed, what proof of `False` it stops, is folded away under *Why?*: the
+rest reads without it.
 
-`A : Sort k` says A is in the list of `Sort k`. `Type` is not in its own
-list; it is in the list of `Type 1`: `Sort k : Sort (k+1)`.
-
-### An inductive type adds to a list
+### Where a new type lives
 
 ```lean
 inductive Nat : Type
@@ -1058,51 +1164,57 @@ inductive Nat : Type
   | succ : Nat → Nat
 ```
 
-This adds `Nat` to the list of `Type`, with two constructors and a
-recursor, `Nat.rec` (§11). The values of `Nat` are exactly what the
-constructors build: `zero`, `succ zero`, … What a constructor takes is
-what its values hold, its *fields*: `succ` has one, a `Nat`; `zero` has
-none.
+`: Type` puts `Nat` into the band of `Type`, on the ladder of §6. Read a
+band as a *list* of its members: `A : Sort k` says that `A` is on the list
+of `Sort k`. A declaration adds one name to one list:
 
-The export gives the type, its constructors and its recursor together, as
-one *block*. The kernel checks them together, when the block comes up in
-the file (`src/inductive.cpp`).
+![inductive Nat adds Nat to the band of Type](figures/inductive-adds.svg)
 
-### What a field may be
+The values of `Nat` are what its *constructors* build, and what a
+constructor takes, its values hold: its *fields*. The export gives the
+type, its constructors and its recursor (§11) as one *block*, checked
+together (`src/inductive.cpp`).
 
-For `inductive I : Type`, each field must be in `Type`'s list or a lower
-one:
+### What a field may hold
 
-```
-field               its type is in   for I : Type
-(n : Nat)           Type             ✓
-(f : Nat → Nat)     Type             ✓
-(xs : List Bool)    Type             ✓
-(g : Bool → Type)   Type 1           ✗
-(β : Type)          Type 1           ✗
-```
-
-**infer** finds the list: the type of the field's type. By hand, for
-`(β : Type)`:
-
-```
-infer(Type) = Type 1       β's type lives in Type 1
-Type 1 ≤ Type ?            no: rejected
-```
-
-Lean says the same:
+For `inductive I : Type`, the type of each field must be on `Type`'s list
+or a lower one. **infer** finds the list: it is the type of the field's
+type. Five declarations with one field each; above each, that infer, and
+Lean's verdict:
 
 ```lean
-inductive I : Type
-  | mk : (β : Type) → I
--- Invalid universe level in constructor `I.mk`: Parameter `β`
--- has type Type at universe level 2, which is not less than or
--- equal to the inductive type's resulting universe level 1
+-- Nat : Type                    ✓
+inductive I1 : Type | mk (n : Nat) : I1
+-- Nat → Nat : Type              ✓
+inductive I2 : Type | mk (f : Nat → Nat) : I2
+-- List Bool : Type              ✓
+inductive I3 : Type | mk (xs : List Bool) : I3
+-- Bool → Type : Type 1          ✗ too high
+inductive I4 : Type | mk (g : Bool → Type) : I4
+-- Type : Type 1                 ✗ too high
+inductive I5 : Type | mk (t : Type) : I5
 ```
 
-Why: a value of `I` could hold any member of `Type`'s list, `I` itself
-among them, and a list that holds itself is Girard's paradox again. A
-field that is itself a type forces `I` up to `Type 1`.
+Lean's message for `I5`, and the same field one rung up:
+
+```lean
+-- error: Invalid universe level in constructor `I5.mk`: Parameter `t`
+-- has type Type at universe level 2, which is not less than or equal
+-- to the inductive type's resulting universe level 1
+
+-- Type : Type 1, and I6 is on Type 1's list    ✓
+inductive I6 : Type 1 | mk (t : Type) : I6
+```
+
+<details><summary>Why?</summary>
+
+A value of `I5` would hold any member of `Type`'s list, `I5` itself
+among them: `I5.mk I5 : I5`. A type whose values can hold that very type
+is what Russell's paradox needs, the set of all sets that are not
+members of themselves, and with it comes a proof of `False`. `I6` cannot
+hold itself: `I6.mk I6` is rejected, as `I6` is on the list of `Type 1`.
+
+</details>
 
 *You might ask: where is the "+1" in this rule?* In `Sort k : Sort (k+1)`.
 `β : Type` is fine for `β`; the question is where the field's type lives,
@@ -1112,6 +1224,9 @@ A proposition (`I : Prop`) may have fields of any type: Prop is
 impredicative, as with `imax` in §6.
 
 ### Parameters and indices
+
+Some types take arguments. Which of them are fixed for the whole type,
+and which change from value to value?
 
 ```lean
 inductive List (α : Type) : Type
@@ -1126,57 +1241,50 @@ inductive Eq {α : Sort u} (a : α) : α → Prop
   | refl : Eq a a
 ```
 
-Look at what each constructor returns:
+**What they mean.** With `α := Bool`, or `Nat` and `a := 2` for `Eq`:
 
-```
-             returns         α, a           the rest
-List.nil     List α          as they are
-List.cons    List α          as they are
-Vec.nil      Vec α 0         as they are    0
-Vec.cons     Vec α (n+1)     as they are    n+1
-Eq.refl      Eq a a          as they are    a
-```
+![List, Vec and Eq as families of types](figures/families.svg)
 
-The first binders are the same in every constructor: they are
-*parameters*, fixed once, outside. The others vary: each constructor fills
-them with a term of its own. They are *indices*. So `Vec α` is a whole
-family of types at once, `Vec α 0`, `Vec α 1`, …, and each constructor
-says which member it builds: `Vec α 0` has only `nil`, `Vec α 3` only
-`cons`. `Eq a b` has a value only when `b` is `a`.
+`List Bool` is one type; `Vec Bool` a family, one type per length; `Eq 2`
+a family, one type `2 = b` per `b`, of which `refl` builds only `2 = 2`.
 
-A parameter is not a field. In full,
+**Where it shows.** In what each constructor returns:
 
-```
-List.cons : {α : Type} →            parameter
-            α → List α →            fields
-            List α
-```
+![Parameters, fields and indices in three constructors](figures/params-fields.svg)
 
-so `List` can stay in `Type` although `α : Type`: `α` is not held, it is
-fixed outside.
+What every constructor returns as it is, is a *parameter* (blue): fixed
+for the whole family, and not held by any value, like a C++ template
+parameter. What a constructor fills in is an *index* (orange): it picks
+the member of the family.
 
-*You might ask: so a binder is an index when the constructors start with
-the same arguments?* The other way round. The parameters are a prefix, the
-same in every constructor's *result*; an index is a position the
-constructors fill differently. `Eq`'s `a` is a parameter, and its index is
-filled with `a` too, but that is `refl`'s own choice.
+**How the kernel checks it.** The parameters are a number, `numParams`,
+that the export gives with each type: the first `numParams` binders. The
+kernel does not work it out; it checks it (`check_inductive_types`,
+`check_constructors`, `check_uniform_ind_occs`):
 
-*You might ask: could everything be an index?* Yes, Lean allows `inductive
-Eq' : α → α → Prop | refl (a : α) : Eq' a a`. But then `refl` has a field,
-`a`, and Eq' loses a computation rule that Eq has (K, §11).
+![Checking numParams on Vec, and two declarations that fail](figures/params-check.svg)
 
-The kernel does not work out how many binders are parameters
-(`numParams`). Lean decides it, and promotes a leading binder that no
-constructor changes, even when written after the colon:
+**How Lean finds the number.** Every binder before the colon is a
+parameter, or an error if it is not used as one. Then binders after the
+colon are promoted, from the left, while each passes the same checks; it
+stops at the first that fails (`fixedIndicesToParams` in Lean's
+source). `#print` shows the count:
 
-```lean
-inductive L : Type → Type
-  | nil  : L α
-  | cons : α → L α → L α
-#print L   -- number of parameters: 1
-```
+![Four declarations: which places can be parameters](figures/params-examples.svg)
 
-The export states the number, and the kernel checks that it fits.
+<details><summary>Harder cases</summary>
+
+The middle counts too, and a place that cannot be a parameter makes its
+variable a field, which holds a type, so the type must go up to `Type 1`:
+
+![Harder cases: G, H, H2, K and W](figures/params-harder.svg)
+
+</details>
+
+So the count depends on the constructors' types, however they are
+written, and on which side of the colon each binder is:
+
+![HEq: the count depends on refl's type, and on the side of the colon](figures/params-heq.svg)
 
 ### By hand: checking Vec.cons
 
@@ -1186,14 +1294,13 @@ The export states the number, and the kernel checks that it fits.
 
 `check_constructors` walks down its Pis, one binder at a time:
 
-```
-binder          what         check
-{α : Type}      parameter    the type's own α? ✓ (same FVar)
-{n : Nat}       field        Nat in Type's list? ✓
-(a : α)         field        α : Type ✓
-(v : Vec α n)   field        in Type's list ✓; positive (below) ✓
-Vec α (n + 1)   the result   a type of the block, α as it is ✓
-```
+| binder | what | check |
+|---|---|---|
+| `{α : Type}` | parameter | the type's own α? ✓ (the same FVar) |
+| `{n : Nat}` | field | `Nat` in Type's list? ✓ |
+| `(a : α)` | field | `α : Type` ✓ |
+| `(v : Vec α n)` | field | in Type's list ✓; positive (below) ✓ |
+| `Vec α (n + 1)` | the result | a type of the block, `α` as it is ✓ |
 
 The parameters are opened with the same FVars as the type's own, so
 "the same α" is one comparison of FVars.
@@ -1209,6 +1316,8 @@ inductive Od : Nat → Prop
   | succ : Ev n → Od (n+1)
 end
 ```
+
+![Ev and Od refer to each other](figures/mutual.svg)
 
 Neither can come first, so they are one block. The types of a block share
 their universe parameters, their parameters and their Sort; their indices
@@ -1229,8 +1338,13 @@ constructors build.
 
 ### Positivity
 
-A field may give out values of the type being declared, but never take one
-in:
+In the type of each field, the type being declared may appear only at
+the far right:
+
+![Positivity: look inside each field's type](figures/positivity.svg)
+
+The easy one to miss is the third: the arrow that counts is the field's
+own, inside its type. Lean, on the second:
 
 ```lean
 inductive Bad : Type
@@ -1239,76 +1353,173 @@ inductive Bad : Type
 -- of the datatypes being declared
 ```
 
-If the kernel let it through:
+<details><summary>Why?</summary>
+
+If the kernel let `Bad` through:
 
 ```lean
 def f : Bad → False := fun b => match b with | .mk g => g b
 #check f (.mk f)   -- False
 ```
 
-`f` takes a `Bad` apart and applies what it finds to the same `Bad`; so
-`f (mk f)` is a proof of `False`. The rule: in the type of each field,
-the type being declared may appear only at the far right.
+`f` takes a `Bad` apart and applies what it finds to the same `Bad`:
 
-```
-field type          T appears        for inductive T
-Nat → T             at the right     ✓
-List Nat            not at all       ✓
-T → False           left of an →     ✗
-T → T               left of an →     ✗
-Nat → T → T         left of an →     ✗
-(T → Nat) → Nat     left of an →     ✗
-```
+![Without positivity, Bad proves False](figures/bad.svg)
 
-The easy one to miss is the field's own arrow. In `mk : (Nat → T → T) →
-T`, the arrow that matters is the one inside the field's type,
-`Nat → T → T`: there `T` is left of an arrow.
+</details>
+
+**Still missing:** a way to use a value of the new type (§11).
 
 ## 11. Recursors
 
+*data › use*
+
+§10 checked that `Nat` and its constructors are safe to add.
+Constructors build values; nothing yet takes one apart. That is the
+recursor: the one way to use a value, to compute with it or prove
+something about it, by cases on how it was built.
+
 ### The one way to use a value
 
-Constructors build values of an inductive type; the recursor is the only
-way to use one. A function by recursion and a proof by induction are both
-applications of it:
+To use a value `n : Nat` is to build something from it: a number, as
+`double n`, or a proof, as of `0 + n = n`. The recursor `Nat.rec` does
+both. Read it as if it were this definition:
+
+```lean
+def Nat.rec {motive : Nat → Sort u}          -- what to build
+    (z : motive Nat.zero)                     -- how: the zero case
+    (s : (n : Nat) → motive n → motive (n + 1))  -- how: the succ case
+    (t : Nat) : motive t :=                   -- for which t
+  match t with
+  | zero   => z
+  | succ n => s n (Nat.rec z s n)
+```
+
+The header is `Nat.rec`'s type: what it takes and gives back. The two
+lines of the `match` are what it does, one per constructor: on `zero`,
+the zero case; on `succ n`, the succ case, given `n` and the result for
+`n`, which is `Nat.rec` again, one step down. (Under another name, Lean
+accepts this definition, and it computes the same as `Nat.rec`.)
+
+*You might ask: then why is `Nat.rec` not simply this definition?*
+Because Lean turns `match` and recursion into `Nat.rec` (§12): defined
+this way, it would be defined by itself. In the kernel `Nat.rec` is a
+constant with a type and no value, and the two lines are built-in rules,
+iota (§12).
+
+**`double`** fills the four slots:
 
 ```lean
 def double (n : Nat) : Nat :=
-  Nat.rec (motive := fun _ => Nat) 0 (fun _ ih => ih + 2) n
+  Nat.rec (motive := fun _ => Nat)   -- for every n, a Nat
+    0                                -- the result for zero
+    (fun _ ih => Nat.succ (Nat.succ ih))
+                                     -- from ih, the result for n,
+                                     -- the result for n + 1
+    n
 
 example : double 2 = 4 := rfl
 ```
 
+The *motive* says what to build for each `n`; here a `Nat`, whatever `n`
+is. The two cases are the *minor premises*; `ih`, the result for `n`
+handed to the succ case, is the *induction hypothesis*; and `n`, the
+value taken apart, is the *major premise*.
+
+To compute `double 2`, name the pieces. Write `s` for `double`'s succ
+case, and `…` for the arguments before the major premise:
+
 ```
-@Nat.rec : {motive : Nat → Sort u}
-  → motive Nat.zero                           -- the zero case
-  → ((n : Nat) → motive n → motive (n + 1))   -- the succ case
-  → (t : Nat) → motive t
+s    :=  fun _ ih => Nat.succ (Nat.succ ih)
+…    :=  (motive := fun _ => Nat) 0 s
 ```
 
-The *motive* says what to build for each `t`: here `fun _ => Nat`, a
-number for every number. When the motive goes into `Prop`, it states
-something about `t`, and `Nat.rec` is induction. The two cases are *minor
-premises*; `t` is the *major premise*. `ih` is the *induction hypothesis*:
-the result for `n`, given to the case for `n + 1`.
+Then follow the `match` of `Nat.rec`:
+
+```
+Nat.rec … 2  ⇒  s 1 (Nat.rec … 1)     2 is succ 1: the succ line
+Nat.rec … 1  ⇒  s 0 (Nat.rec … 0)     1 is succ 0: the succ line
+Nat.rec … 0  ⇒  0                     the zero line
+so  Nat.rec … 1  ⇒  s 0 0  ⇒  Nat.succ (Nat.succ 0)  =  2
+    Nat.rec … 2  ⇒  s 1 2  ⇒  Nat.succ (Nat.succ 2)  =  4
+```
+
+**A proof by induction is the same recursor.** To prove `0 + n = n`
+for every `n` is to build, for each `n`, a proof of `0 + n = n`: a
+different proposition for each `n`. That is why the motive is a
+function, and not one type:
+
+```
+motive          :=  fun n => 0 + n = n
+motive 0        ≡   0 + 0 = 0                the zero case builds this
+motive (n + 1)  ≡   0 + (n + 1) = n + 1      the succ case builds this
+```
+
+*The zero case*, a proof of `0 + 0 = 0`: `0 + 0` computes to `0`, so the
+goal is `0 = 0`, and `rfl` proves it.
+
+*The succ case*, given `n` and `ih : 0 + n = n`, a proof of
+`0 + (n + 1) = n + 1`. Addition recurses on its right side, so one step
+of computing turns the goal into a statement about `0 + n`:
+
+```
+goal   0 + (n + 1)       =  n + 1
+  ≡    Nat.succ (0 + n)  =  Nat.succ n        (one step of +)
+ih     0 + n             =  n
+congrArg Nat.succ ih  :  Nat.succ (0 + n) = Nat.succ n     ✓
+```
+
+`congrArg f : a = b → f a = f b` applies one function to both sides of
+an equation. Together:
+
+```lean
+theorem zero_add' (n : Nat) : 0 + n = n :=
+  Nat.rec (motive := fun n => 0 + n = n)
+    rfl                                -- the zero case
+    (fun _ ih => congrArg Nat.succ ih) -- the succ case
+    n
+```
+
+**The same proof with tactics.** `induction` builds this term for you,
+and each branch's goal is the motive at that constructor:
+
+```lean
+theorem zero_add'' (n : Nat) : 0 + n = n := by
+  induction n with
+  | zero => rfl                              -- goal: 0 + 0 = 0
+  | succ n ih => exact congrArg Nat.succ ih  -- goal: 0 + (n + 1) = n + 1
+```
+
+`#print zero_add''` shows the term it built:
+
+```
+fun n => Nat.recAux (Eq.refl (0 + 0)) (fun n ih => congrArg Nat.succ ih) n
+```
+
+`Nat.recAux` is `Nat.rec` written with `0` and `n + 1`, so it is the
+term above:
+
+| tactics | term |
+|---|---|
+| `induction n` | `Nat.rec (motive := fun n => 0 + n = n) … n` |
+| `\| zero => rfl` | the zero case, `rfl` |
+| `\| succ n ih => …` | the succ case, `fun n ih => …` |
+| a branch's goal | the motive at that constructor |
+
+The zero case is the base case of an induction, and the succ case its
+step, with `ih` as its hypothesis.
 
 ### The recipe
 
 Lean's exporter hands the kernel each recursor, but the kernel builds its
-own and compares (below). Every recursor follows one recipe:
+own and compares (below). Every recursor follows one recipe, in six
+parts. Vec.rec has all six:
 
-```
-1. the parameters
-2. the motive: indices → the type → Sort u
-3. one minor premise per constructor:
-   its fields, one IH per recursive field,
-   then the motive at that constructor
-4. the indices
-5. the major premise
-6. the result: the motive at 4. and 5.
-```
+![The six parts of Vec.rec](figures/recipe.svg)
 
-On Nat, List and Vec, each adding something:
+The motive takes the indices and a value of the type, and gives a Sort;
+there is one minor premise per constructor; the result is the motive at
+the indices and the major premise. On Nat and List, with fewer parts:
 
 ```
 Nat.rec
@@ -1326,17 +1537,11 @@ List.rec
        motive tail → motive (head :: tail)            IH for tail only
   5. (t : List α)
   6. motive t
-
-Vec.rec
-  1. {α : Type}
-  2. {motive : (n : Nat) → Vec α n → Sort u}          index in the motive
-  3. motive 0 nil
-     {n : Nat} → (a : α) → (v : Vec α n) →
-       motive n v → motive (n + 1) (cons a v)
-  4. {n : Nat}                                        index
-  5. (t : Vec α n)
-  6. motive n t
 ```
+
+A minor premise is made from its constructor, binder by binder:
+
+![The cons case of Vec.rec, made from Vec.cons](figures/minor.svg)
 
 Where the motive needs an index, the minor premise copies it from the
 constructor's result: `Vec.nil : Vec α 0`, so its case is `motive 0 nil`.
@@ -1357,20 +1562,52 @@ is the rule called J.
 
 ### Mutual: all the motives
 
-```
-@Ev.rec : {motive_1 : (n : Nat) → Ev n → Prop}
-  → {motive_2 : (n : Nat) → Od n → Prop}
-  → motive_1 0 Ev.zero
-  → ({n : Nat} → (h : Od n) → motive_2 n h → motive_1 (n + 1) (Ev.succ h))
-  → ({n : Nat} → (h : Ev n) → motive_1 n h → motive_2 (n + 1) (Od.succ h))
-  → {n : Nat} → (t : Ev n) → motive_1 n t
+The two types of §10, which say that `n` is even and that `n` is odd:
+
+```lean
+mutual
+inductive Ev : Nat → Prop      -- Ev n: n is even
+  | zero : Ev 0
+  | succ : Od n → Ev (n + 1)   -- n odd, so n + 1 even
+inductive Od : Nat → Prop      -- Od n: n is odd
+  | succ : Ev n → Od (n + 1)   -- n even, so n + 1 odd
+end
 ```
 
-The case for `Ev.succ` has a field of type `Od n`, so its IH needs Od's
-motive. So every recursor of a mutual block has all the motives and all
-the minor premises; `Ev.rec` and `Od.rec` differ only in 4. to 6.
+Read their recursors as `Nat.rec` was read, as definitions, but now each
+calls the other. With `m₁`, `m₂` for the motives of `Ev` and of `Od`, and
+`z`, `s₁`, `s₂` for the cases of `Ev.zero`, `Ev.succ` and `Od.succ`:
+
+```lean
+def Ev.rec m₁ m₂ z s₁ s₂ (t : Ev n) : m₁ n t :=
+  match t with
+  | .zero   => z
+  | .succ h => s₁ h (Od.rec m₁ m₂ z s₁ s₂ h)   -- h : Od n
+def Od.rec m₁ m₂ z s₁ s₂ (t : Od n) : m₂ n t :=
+  match t with
+  | .succ h => s₂ h (Ev.rec m₁ m₂ z s₁ s₂ h)   -- h : Ev n
+```
+
+`Ev.succ`'s field `h` is a proof of `Od n`, so its IH is a result of
+`Od.rec`, which needs `Od`'s motive and `Od`'s case. So both recursors
+take all the motives and all the cases, and differ only in the major
+premise, a proof of `Ev n` or of `Od n`. `Ev.rec`'s full type:
+
+```
+@Ev.rec : {motive_1 : (n : Nat) → Ev n → Prop}         -- m₁
+  → {motive_2 : (n : Nat) → Od n → Prop}               -- m₂
+  → motive_1 0 Ev.zero                                 -- z
+  → ({n : Nat} → (h : Od n) → motive_2 n h
+       → motive_1 (n + 1) (Ev.succ h))                 -- s₁
+  → ({n : Nat} → (h : Ev n) → motive_1 n h
+       → motive_2 (n + 1) (Od.succ h))                 -- s₂
+  → {n : Nat} → (t : Ev n) → motive_1 n t              -- the major
+```
 
 ### A field that is a function
+
+A recursive field can be a function, giving a value of the type for
+every argument. Its IH is a function too:
 
 ```lean
 inductive Acc {α : Sort u} (r : α → α → Prop) : α → Prop
@@ -1397,6 +1634,19 @@ like `tail : List α` there are no arguments, and the IH is `motive tail`.
 @Or.rec  : {motive : a ∨ b → Prop}   → ...
 ```
 
+A proposition's recursor builds into any Sort only if
+
+```
+it is not in a mutual block,
+it has at most one constructor, and
+each field is a proof, or appears in the constructor's result
+
+any Sort:   And, True, False, Eq, Iff
+Prop only:  Or, Exists (its witness is data), Ev, Od
+```
+
+<details><summary>Why?</summary>
+
 Suppose `Or.rec` could build a `Bool`:
 
 ```lean
@@ -1404,20 +1654,13 @@ def which (t : a ∨ a) : Bool :=
   Or.rec (fun _ => true) (fun _ => false) t
 ```
 
-Then `which (Or.inl h) = true` and `which (Or.inr h) = false`. But by
-proof irrelevance (§8) `Or.inl h ≡ Or.inr h`, both proofs of `a ∨ a`. So
-`true ≡ false`. A proof must not tell how it was made: which constructor,
-or what data. So a proposition eliminates into any Sort only if
+![If Or.rec could build a Bool, true ≡ false](figures/large-elim.svg)
 
-```
-it is not in a mutual block,
-it has at most one constructor, and
-each field is a proof, or appears in the constructor's result
-  (then the type already tells it)
+A proof must not tell how it was made: which constructor, or what data.
+A field that appears in the constructor's result tells nothing new: the
+type already says it.
 
-any Sort:   And, True, False, Eq, Iff
-Prop only:  Or, Exists (its witness is data), Ev, Od
-```
+</details>
 
 The recursor then has one more universe parameter, `u`, than the type.
 
@@ -1428,6 +1671,11 @@ constructor and no fields, like `Eq` and `True`. A proof of it can only be
 that constructor, so its recursor may compute even on a proof that is not
 yet written as the constructor (§12).
 
+That is one reason `Eq`'s `a` is a parameter. Made an index too (with
+`set_option inductive.autoPromoteIndices false`, or Lean promotes it
+back), `refl (a : α)` holds `a` as a field, and K is lost: the recursor
+no longer computes on a proof `h : MyEq 1 1` that is a variable.
+
 ### Compare, do not trust
 
 The export carries every recursor. One wrong rule, or one `Sort u` too
@@ -1435,7 +1683,14 @@ many in a type, and anything can be proved; so the kernel builds its own
 from the recipe (`mk_rec_infos`, `declare_recursors`) and compares, node
 by node up to binder names (`is_equal`, `src/inductive.cpp`).
 
+**Still missing:** recursors that compute (§12).
+
 ## 12. iota: recursors compute
+
+*data › compute*
+
+Recursors are declared and checked. Now they have to compute, or
+`double 2 = 4 := rfl` fails: that is one more rule for whnf.
 
 ### The problem
 
@@ -1451,8 +1706,10 @@ delta and beta it has `Nat.rec M 0 s 2`, where M is the motive and s the
 succ case. The head is a recursor: it has no value to unfold. It needs a
 rule of its own.
 
-*You might ask: who turns a definition by pattern matching into
-`Nat.rec`?* Lean's elaborator, before the kernel sees anything: an export
+<details><summary>You might ask: who turns a definition by pattern matching into
+<code>Nat.rec</code>?</summary>
+
+Lean's elaborator, before the kernel sees anything: an export
 has no `match` and no recursion. For
 
 ```lean
@@ -1503,6 +1760,8 @@ computes by iota. Lean marks `my` irreducible, and `rfl` fails in the
 elaborator; with `unseal my in` or `by decide +kernel` the kernel gets
 the term, and computes `my 3 = 2`.
 
+</details>
+
 ### Where the rule comes from
 
 Look at what the succ case is given, in the recursor's type:
@@ -1539,22 +1798,9 @@ fun motive z s n => s n (Nat.rec motive z s n)
 
 ### By hand
 
-**whnf** of `double 2`:
+**whnf** of `double 2`. Delta and beta give `Nat.rec M 0 s 2`, and then:
 
-```
-double 2
-  delta, beta:
-Nat.rec M 0 s 2
-  head Nat.rec, a recursor: iota.
-  the major premise 2, as a constructor: succ 1
-  the rule for succ, with M 0 s and the field 1:
-(fun motive z s n => s n (Nat.rec motive z s n)) M 0 s 1
-  beta:
-s 1 (Nat.rec M 0 s 1)
-  beta (s is fun _ ih => succ (succ ih)):
-Nat.succ (Nat.succ (Nat.rec M 0 s 1))
-  head Nat.succ, a constructor: stop.
-```
+![iota on Nat.rec M 0 s 2](figures/iota.svg)
 
 def eq then compares that with `4`, which is `succ (succ 2)`: heads
 equal, and `Nat.rec M 0 s 1 ≡ 2` goes the same way, down to
@@ -1566,19 +1812,16 @@ a value: which case to take, and what to hand it.
 
 ### In the code
 
-```
-Nat.rec  M    0 s   2      (extra arguments)
-         ↑    ↑↑↑   ↑
-     motives minors major
-```
+`inductive_reduce_rec` (`src/whnf.cpp`) does what the figure did:
 
-`inductive_reduce_rec` (`src/whnf.cpp`) splits the arguments like this
-(parameters first, and indices just before the major premise), puts the
-major premise in whnf (a structure is taken apart by eta instead, below),
-and if it is a constructor, applies that
-constructor's rule to the parameters, motives and minors, then to the
-constructor's fields, then to any extra arguments. Indices are dropped:
-the constructor fixes them. whnf_core does the betas.
+1. split the arguments as its first row shows: parameters, motives,
+   minors, indices, the major premise, and any extra arguments after it;
+2. put the major premise in whnf (a structure is taken apart by eta
+   instead, below);
+3. if it is a constructor, apply that constructor's rule to the
+   parameters, motives and minors, then to the constructor's fields, then
+   to the extra arguments. The indices are dropped: the constructor fixes
+   them. whnf_core does the betas.
 
 ```cpp
 // src/whnf.cpp, simplified
@@ -1605,14 +1848,11 @@ Idx TypeChecker::inductive_reduce_rec(Idx e) {
 To pick a rule, iota must know which constructor the major premise is.
 It can be one of three things:
 
-```
-Nat.rec M z s (succ k)  a constructor:
-                        take its rule
-Nat.rec M z s (pred 3)  computes to one:
-                        whnf gives succ 1
-Nat.rec M z s n         a variable:
-                        stuck
-```
+| the major premise | | iota |
+|---|---|---|
+| `Nat.rec M z s (succ k)` | a constructor | takes its rule |
+| `Nat.rec M z s (pred 3)` | computes to one | whnf gives `succ 1`, then the rule |
+| `Nat.rec M z s n` | a variable | stuck |
 
 Stuck is right for `n`: it may be zero or a successor. Two rules can still
 turn a major premise into a constructor without computing it:
@@ -1659,15 +1899,7 @@ cannot compile `Prod.rec` yet. The kernel ignores it.)
 Computing `loopPair` first means computing its `Acc.rec`, which means
 computing `loopAcc`, forever. Eta needs none of it:
 
-```
-Prod.rec M g loopPair
-  eta: loopPair is a pair
-Prod.rec M g (Prod.mk loopPair.1 loopPair.2)
-  iota:
-g loopPair.1 loopPair.2
-  beta (g is fun _ _ => 1):
-1
-```
+![Eta before computing: loopPair is never computed](figures/eta-first.svg)
 
 So when the major premise's type is a structure, iota uses eta at once
 and does not compute the major premise. The answer is the same either
@@ -1691,7 +1923,51 @@ recursor makes is a proof, and nothing needs it computed. Such a
 recursor has no universe parameter of its own, which is how the kernel
 tells.
 
+### Structures in def eq
+
+Structure eta is a rule of def eq too, one of its last rules (§8): `p ≡
+S.mk a b` when `p.1 ≡ a` and `p.2 ≡ b`, for any `p` of the structure
+type. def eq tries it when one side is a constructor applied to its
+fields (`try_eta_struct`).
+
+When both sides are variables, `p ≡ q`, neither is `S.mk …`, and that
+rule does not start. But some types have only one value, and then any
+two terms of the type are equal: they are *unit-like*. Lean 4.35 knew
+only structures with no fields, like `Unit`. Lean's master kernel
+(lean4#15372), and cxxlean, know two more kinds: a structure whose every
+field is a proof or of a unit-like type, once the parameters are put in;
+and a function type into a unit-like type (`α → Unit`).
+
+```lean
+structure Foo (A B : Type) where
+  foo : B
+  bar : Unit
+  baz : True
+  barf : A = B
+```
+
+![Foo Nat Unit is unit-like, and why p ≡ q](figures/unit-like.svg)
+
+The parameters are put in first: `Foo Nat Unit` is unit-like, and `Foo
+Nat Nat` is not. Like a C++ template, `Foo` is a family of types, and
+whether one of them has a single value depends on its arguments. So the
+kernel works it out on the type, every time (`is_unit_like`,
+`src/defeq.cpp`), and cannot keep it as a flag on the declaration.
+
+*You might ask: is this a new rule of the theory?* No. As the lower half
+of the figure shows, structure eta and proof irrelevance already prove
+`p ≡ q`; unit-like only lets def eq find it from two variables. For a
+function type the same holds by eta: `p ≡ fun x => p x`, and `p x ≡ q x`
+because their type is unit-like.
+
+**Still missing:** three things the same frame has to stretch to: quotients, literals, nesting (§13 to §15).
+
 ## 13. Quotients
+
+*special cases › Quot*
+
+Three more things Lean needs stretch the same frame, declare, use,
+compute. The first is a type that inductive types cannot describe.
 
 ### The goal
 
@@ -1704,11 +1980,17 @@ def sameParity (a b : Nat) : Prop := a % 2 = b % 2
 def Parity := Quot sameParity
 ```
 
+![Parity: the naturals in two classes](figures/quot.svg)
+
 An inductive type cannot say "`mk 1` and `mk 3` are the same value", so
 `Quot` is built into the kernel. The export declares its four constants,
 and the kernel checks that they are exactly its own (`src/quot.cpp`).
 
 ### Four constants and two rules
+
+In the frame of §10 to §12: `Quot` is *declared* by four constants, which
+the kernel checks against its own; it is *used* through `Quot.lift` and
+`Quot.ind`; and those two *compute* by two rules.
 
 ```
 Quot      : (r : α → α → Prop) → Sort u          the type
@@ -1743,38 +2025,35 @@ def isOdd : Parity → Bool :=
 example : isOdd (Quot.mk _ 3) = true := rfl
 ```
 
-```
-isOdd (Quot.mk _ 3)
-  delta:
-Quot.lift (fun a => a % 2 == 1) _ (Quot.mk _ 3)
-  the lift rule:
-(fun a => a % 2 == 1) 3
-  beta, and computing 3 % 2 == 1:
-true
-```
+![whnf of isOdd (Quot.mk _ 3)](figures/quot-lift.svg)
 
 Without the rule, `Quot.lift` would be as good as an axiom: nothing could
 compute through it.
 
 ## 14. Literals
 
-`5` is `succ (succ (succ (succ (succ zero))))`. Written that way, `2^64`
+*special cases › literals*
+
+The second is numbers. `Nat` as an inductive type is right, but far too
+slow.
+
+`5 ≡ succ (succ (succ (succ (succ zero))))`. Written that way, `2^64`
 would not fit in memory, so a term may hold a *literal* instead: a
 `NatLit` node with the digits, `5`. It means the same as the
 constructors. A `StrLit`, `"abc"`, likewise means
 `String.ofList ['a', 'b', 'c']`.
 
+![The literal 5, opened one layer](figures/literal.svg)
+
 Every rule that looks for a constructor opens a literal one layer when it
 needs to, and no further:
 
-```
-infer    5 : Nat
-iota     Nat.rec … 5 sees succ 4, 4 still a literal (§12)
-def eq   5 ≡ succ x   when 4 ≡ x
-         0 ≡ Nat.zero
-         two literals: by their digits
-whnf     Nat.succ 4 is 5
-```
+| question | with a literal |
+|---|---|
+| infer | `5 : Nat` |
+| iota | `Nat.rec … 5` sees `succ 4`, and 4 stays a literal (§12) |
+| def eq | `5 ≡ succ x` when `4 ≡ x`; `0 ≡ Nat.zero`; two literals by their digits |
+| whnf | `Nat.succ 4` becomes `5` |
 
 That is enough to be right. It is not enough to be fast: computed this
 way, `2^64 % 7` unfolds `Nat.pow` and `Nat.mod` layer by layer, and never
@@ -1783,32 +2062,35 @@ GMP; design.md explains how cxxlean does that safely.
 
 The rules mean something only if `Nat` is the type above. So before using
 a literal, the kernel checks that `Nat`, `Nat.zero` and `Nat.succ` have
-exactly that shape, as it checks `Eq` for `Quot`.
+exactly that shape, as it checks `Eq` for `Quot`. In the frame: `Nat` is
+declared as usual, used through literals, and computed on with them, one
+layer or, for arithmetic, all at once.
 
 ## 15. Nested inductive types
+
+*special cases › nested*
+
+Last, a type that holds itself inside another inductive type, like a
+tree whose children are a `List` of trees. The kernel knows mutual
+blocks only (§10), so it turns the nesting into one:
 
 ```lean
 inductive Tree
   | node : List Tree → Tree
 ```
 
-`Tree` occurs inside another inductive type, as `List`'s parameter. The
-kernel knows mutual blocks only (§10). So it copies `List` for `Tree`,
-with `α := Tree`, and checks the block
+`Tree` occurs inside `List`, as its parameter. So the kernel copies
+`List` for `Tree`, with `α := Tree`, and checks the two as a block, with
+the usual checks:
 
-```lean
-mutual
-inductive Tree     | node : ListTree → Tree
-inductive ListTree | nil  : ListTree
-                   | cons : Tree → ListTree → ListTree
-end
-```
+![A nested inductive type, copied into a mutual block](figures/nested.svg)
 
-with the usual checks. The official kernel names the copy
-(`_nested.List_1`), and once the block is checked, renames everything
-back: `ListTree` to `List Tree`, `ListTree.cons` to `List.cons` at `Tree`.
-The recursors then come out as Lean prints them, with two motives, the
-second for `List Tree`:
+The official kernel names the copy (`_nested.List_1`) and renames it
+back once the block is checked. cxxlean gives the copy no name: the
+expression `List Tree` itself is the block's member, so there is nothing
+to rename, and no name that a forged declaration could take. Either way
+the recursors come out as Lean prints them, with two motives, the second
+for `List Tree`:
 
 ```
 @Tree.rec   : {motive_1 : Tree → Sort u}
