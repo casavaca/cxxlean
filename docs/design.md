@@ -363,7 +363,7 @@ wall-clock gap is the machine. reachability and con-leche, which spend
 their time computing rather than unfolding polymorphic definitions, did
 not change.
 
-## 16. Structure eta before computing
+## 16. Structure eta before whnf
 
 iota needs the major premise as a constructor, so it computed it first,
 and tried structure eta only when that gave none. But a proof need not

@@ -1383,7 +1383,28 @@ something about it, by cases on how it was built.
 
 To use a value `n : Nat` is to build something from it: a number, as
 `double n`, or a proof, as of `0 + n = n`. The recursor `Nat.rec` does
-both. Read it as if it were this definition:
+both. Start from induction, as it is written in words:
+
+```
+To prove P n for every n:
+  ① P 0
+  ② for every n: if P n, then P (n + 1)
+Then P t, for every t.
+```
+
+Line by line, in Lean, that is the type of `Nat.rec`:
+
+| induction | `Nat.rec`'s type |
+|---|---|
+| the property `P` | `motive : Nat → Sort u` |
+| ① `P 0` | `motive Nat.zero` |
+| ② for every `n`, `P n` gives `P (n + 1)` | `(n : Nat) → motive n → motive (n + 1)` |
+| then `P t`, for every `t` | `(t : Nat) → motive t` |
+
+One thing is wider than induction: the motive may go into any `Sort`,
+not only `Prop`, so the same recursor builds data too, as `double` does
+below. And `Nat.rec` also computes. Read it as if it were this
+definition:
 
 ```lean
 def Nat.rec {motive : Nat → Sort u}          -- what to build
@@ -1574,9 +1595,34 @@ inductive Od : Nat → Prop      -- Od n: n is odd
 end
 ```
 
-Read their recursors as `Nat.rec` was read, as definitions, but now each
-calls the other. With `m₁`, `m₂` for the motives of `Ev` and of `Od`, and
-`z`, `s₁`, `s₂` for the cases of `Ev.zero`, `Ev.succ` and `Od.succ`:
+Induction over them proves two properties at once, as it is written in
+words:
+
+```
+To prove P n for every even n, and Q n for every odd n:
+  ① P 0
+  ② if n is odd and Q n, then P (n + 1)
+  ③ if n is even and P n, then Q (n + 1)
+Then P n for every even n, and Q n for every odd n.
+```
+
+`P` and `Q` must be proved together: ② needs `Q`, and ③ needs `P`.
+Line by line, in Lean:
+
+| induction | Lean |
+|---|---|
+| `P`, `Q` | `motive_1 : (n : Nat) → Ev n → Prop`, `motive_2 : (n : Nat) → Od n → Prop` |
+| ① | `motive_1 0 Ev.zero` |
+| ② | `(h : Od n) → motive_2 n h → motive_1 (n + 1) (Ev.succ h)` |
+| ③ | `(h : Ev n) → motive_1 n h → motive_2 (n + 1) (Od.succ h)` |
+| then `P` for the even | `(t : Ev n) → motive_1 n t`: this is `Ev.rec` |
+| and `Q` for the odd | `(t : Od n) → motive_2 n t`: this is `Od.rec` |
+
+"`n` is odd" becomes a proof, `h : Od n`, and the motives take it too,
+so that a property may also say something about the proof; for `P` alone,
+`motive_1 := fun n _ => P n`. So `Ev.rec` and `Od.rec` are the two halves
+of one principle: the same motives and cases, and a different last line.
+Read as definitions, they call each other:
 
 ```lean
 def Ev.rec m₁ m₂ z s₁ s₂ (t : Ev n) : m₁ n t :=
@@ -1588,21 +1634,66 @@ def Od.rec m₁ m₂ z s₁ s₂ (t : Od n) : m₂ n t :=
   | .succ h => s₂ h (Ev.rec m₁ m₂ z s₁ s₂ h)   -- h : Ev n
 ```
 
-`Ev.succ`'s field `h` is a proof of `Od n`, so its IH is a result of
-`Od.rec`, which needs `Od`'s motive and `Od`'s case. So both recursors
-take all the motives and all the cases, and differ only in the major
-premise, a proof of `Ev n` or of `Od n`. `Ev.rec`'s full type:
+**For any mutual block.** Say it has types `I₁ … I_k`. Induction over it
+proves one property per type, with one case per constructor of every
+type; in each case, a field whose type is one of the block's types gives
+a hypothesis, the property of *that field's* type. In Lean, every
+recursor of the block, `I₁.rec … I_k.rec`, takes:
+
+1. the block's parameters, once;
+2. one motive per type: `motive_j` takes `I_j`'s indices, then a value of
+   `I_j`;
+3. one minor premise per constructor of *every* type, in the block's
+   order: the constructor's fields; then an IH for each field of a block
+   type `I_l`, with `motive_l` (under the field's arrows, if it is a
+   function, §11 below); then `motive_j` at the constructor's result,
+   `I_j` being the constructor's own type;
+4. to 6. its own type's indices, a major premise of its own type, and its
+   own motive at them.
+
+So the recursors of a block differ only in 4 to 6. Take a block of
+three types, `A` and `B` with an index, `C` without, and a function
+field in `C`:
+
+```lean
+mutual
+inductive A (α : Type) : Nat → Type
+  | a0 : A α 0
+  | a1 : α → B α n → A α (n + 1)
+inductive B (α : Type) : Nat → Type
+  | b : A α n → C α → B α n
+inductive C (α : Type) : Type
+  | c : (Nat → C α) → C α
+  | leaf : C α
+end
+```
+
+Drawn, with one colour per type:
+
+![How a mutual block's recursors are built, one colour per type](figures/mutual-rec.svg)
+
+And `A.rec` as Lean 4.35 gives it:
 
 ```
-@Ev.rec : {motive_1 : (n : Nat) → Ev n → Prop}         -- m₁
-  → {motive_2 : (n : Nat) → Od n → Prop}               -- m₂
-  → motive_1 0 Ev.zero                                 -- z
-  → ({n : Nat} → (h : Od n) → motive_2 n h
-       → motive_1 (n + 1) (Ev.succ h))                 -- s₁
-  → ({n : Nat} → (h : Ev n) → motive_1 n h
-       → motive_2 (n + 1) (Od.succ h))                 -- s₂
-  → {n : Nat} → (t : Ev n) → motive_1 n t              -- the major
+@A.rec : {α : Type}                                   -- 1.
+  → {motive_1 : (n : Nat) → A α n → Sort u}           -- 2.
+  → {motive_2 : (n : Nat) → B α n → Sort u}
+  → {motive_3 : C α → Sort u}
+  → motive_1 0 A.a0                                   -- 3. a0
+  → ({n : Nat} → (x : α) → (y : B α n)                --    a1: y is a B,
+       → motive_2 n y                                 --    so motive_2
+       → motive_1 (n + 1) (A.a1 x y))
+  → ({n : Nat} → (x : A α n) → (y : C α)              --    b
+       → motive_1 n x → motive_3 y
+       → motive_2 n (B.b x y))
+  → ((f : Nat → C α) → ((i : Nat) → motive_3 (f i))   --    c
+       → motive_3 (C.c f))
+  → motive_3 C.leaf                                   --    leaf
+  → {n : Nat} → (t : A α n) → motive_1 n t            -- 4. to 6.
 ```
+
+`B.rec` ends in `{n : Nat} → (t : B α n) → motive_2 n t`, and `C.rec` in
+`(t : C α) → motive_3 t`; everything before is the same.
 
 ### A field that is a function
 
@@ -1627,14 +1718,27 @@ like `tail : List α` there are no arguments, and the IH is `motive tail`.
 
 ### Into which Sort: large elimination
 
-`Nat.rec`'s motive goes to any `Sort u`. Not every recursor's does:
+`Nat.rec`'s motive goes to any `Sort u`. Not every recursor's does. Two
+propositions from Lean's library, "a and b" and "a or b":
+
+```lean
+inductive And (a b : Prop) : Prop      -- a ∧ b
+  | intro (left : a) (right : b)       -- a proof of each
+inductive Or (a b : Prop) : Prop       -- a ∨ b
+  | inl (h : a)                        -- a proof of a,
+  | inr (h : b)                        --   or one of b
+```
+
+(`And` is in fact a `structure` with fields `left` and `right`, which
+comes to the same.) Their recursors:
 
 ```
-@And.rec : {motive : a ∧ b → Sort u} → ...
-@Or.rec  : {motive : a ∨ b → Prop}   → ...
+@And.rec : {motive : a ∧ b → Sort u} → ...    -- into any Sort
+@Or.rec  : {motive : a ∨ b → Prop}   → ...    -- into Prop only
 ```
 
-A proposition's recursor builds into any Sort only if
+`And` has one constructor, whose fields are proofs; `Or` has two. The
+rule: a proposition's recursor builds into any Sort only if
 
 ```
 it is not in a mutual block,
@@ -1663,18 +1767,6 @@ type already says it.
 </details>
 
 The recursor then has one more universe parameter, `u`, than the type.
-
-### K
-
-A proposition is a *K target* when it is alone in its block, with one
-constructor and no fields, like `Eq` and `True`. A proof of it can only be
-that constructor, so its recursor may compute even on a proof that is not
-yet written as the constructor (§12).
-
-That is one reason `Eq`'s `a` is a parameter. Made an index too (with
-`set_option inductive.autoPromoteIndices false`, or Lean promotes it
-back), `refl (a : α)` holds `a` as a field, and K is lost: the recursor
-no longer computes on a proof `h : MyEq 1 1` that is a variable.
 
 ### Compare, do not trust
 
@@ -1762,24 +1854,10 @@ the term, and computes `my 3 = 2`.
 
 </details>
 
-### Where the rule comes from
+### The rules, as the kernel keeps them
 
-Look at what the succ case is given, in the recursor's type:
-
-```
-s : (n : Nat) → motive n → motive (n + 1)
-```
-
-To build the result for `succ n`, the recursor has `s`, and `s` asks for
-two things: `n`, and the result for `n`. The result for `n` is the same
-recursor, one step down. So
-
-```
-Nat.rec M z s zero      ⇒  z
-Nat.rec M z s (succ n)  ⇒  s n (Nat.rec M z s n)
-```
-
-Lean prints the same rules:
+§11 read `Nat.rec` as a definition by `match`: its two lines are the
+rules, and Lean prints them with the recursor:
 
 ```lean
 #print Nat.rec
@@ -1787,24 +1865,29 @@ Lean prints the same rules:
 -- Nat.rec zero succ n.succ   ==> succ n (Nat.rec zero succ n)
 ```
 
-Every rule is made this way: the case gets the constructor's fields, and
-for each IH a recursive call on that field. The type and the rules come
-from the same lists (§11), so they agree. A rule is stored as a `fun` over
-the parameters, motives and minor premises, then the constructor's fields:
+The kernel makes each rule from the same recipe as the recursor's type
+(§11): a constructor's case gets its fields and, for each IH, the
+recursor called on that field. It keeps a rule as a `fun` over the
+parameters, motives and cases, then the constructor's fields, ready for
+iota to apply:
 
 ```
 fun motive z s n => s n (Nat.rec motive z s n)
 ```
 
-### By hand
+### By hand: how the kernel runs it
 
-**whnf** of `double 2`. Delta and beta give `Nat.rec M 0 s 2`, and then:
+§11 computed `double 2` to the end, as the `match` says. The kernel gets
+there differently: **whnf** applies one rule, as a stored `fun`, and
+stops as soon as the head is a constructor. Delta and beta give
+`Nat.rec M 0 s 2`, and then:
 
 ![iota on Nat.rec M 0 s 2](figures/iota.svg)
 
-def eq then compares that with `4`, which is `succ (succ 2)`: heads
-equal, and `Nat.rec M 0 s 1 ≡ 2` goes the same way, down to
-`Nat.rec M 0 s 0`, where the zero rule gives `0`.
+The inner `Nat.rec M 0 s 1` is left as it is. def eq, comparing with `4`,
+which is `succ (succ 2)`, finds equal heads and goes into the arguments:
+`Nat.rec M 0 s 1 ≡ 2` goes the same way, down to `Nat.rec M 0 s 0`, where
+the zero rule gives `0`.
 
 *You might ask: is iota working out the motive?* No. The motive is an
 argument, given like the others; infer already checked it. iota computes
@@ -1857,12 +1940,18 @@ It can be one of three things:
 Stuck is right for `n`: it may be zero or a successor. Two rules can still
 turn a major premise into a constructor without computing it:
 
-**K** (§11). For `Eq`, a proof `h : 1 = 1` can only be `Eq.refl 1`, so
-iota may use that in place of `h`:
+**K.** For `Eq`, a proof `h : 1 = 1` can only be `Eq.refl 1`, so iota
+may use that in place of `h`, a variable:
 
 ```lean
 example (h : 1 = 1) : @Eq.rec Nat 1 (fun _ _ => Nat) 5 1 h = 5 := rfl
 ```
+
+Iota may do this for a *K target*: a proposition alone in its block, with
+one constructor that has no fields, like `Eq` and `True`. With no fields,
+the constructor is all a proof can be, and nothing has to be filled in.
+That is one reason `Eq`'s `a` is a parameter (§10): were it an index,
+`refl` would hold `a` as a field, and K would be lost.
 
 **Structure eta.** A structure has one constructor, so a value `p` of a
 structure type can only be that constructor applied to its fields: iota
@@ -1874,35 +1963,193 @@ example (p : Nat × Nat) :
     Prod.rec (motive := fun _ => Nat) (fun a _ => a) p = p.1 := rfl
 ```
 
-### Eta before computing
+### Eta before whnf
 
-A proof need not have a whnf. With `propext`, a proof can be built (from
-Coquand's paradox) whose computation never ends; `tests/lean/EtaMajor.lean`
-has one, `loopAcc`. Nobody computes proofs, except the kernel when a
-recursor takes one apart:
+For a structure, iota has two ways to see the major premise as a
+constructor: put it in whnf, to find its head, or take it apart by eta,
+`p` as `S.mk p.1 p.2`, with no whnf at all. Usually both give the same
+answer. But a term can be built whose whnf never ends: on such a major
+premise, whnf first never finishes, and only eta gives an answer.
+
+Such a term exists, and it is built from a proof. It uses `Acc`, from
+§11, whose one constructor holds a function:
 
 ```lean
-def loopPair : Nat × Nat :=
-  Acc.rec (motive := fun _ _ => Nat × Nat)
-    (fun _ _ _ => (0, 0)) loopAcc
+inductive Acc (r : α → α → Prop) : α → Prop
+  | intro (x : α) (h : (y : α) → r y x → Acc r y) : Acc r x
+```
 
-noncomputable def prodConst (p : Nat × Nat) :=
+Its recursor has one case, `c`, and one rule, read as a `match` like
+`Nat.rec`'s:
+
+```
+Acc.rec c (Acc.intro x h)  ⇒  c x h (fun y p => Acc.rec c (h y p))
+```
+
+Take `loopAcc`, a proof of an `Acc` proposition whose whnf never ends
+(how it is made is folded below). Use it to make a pair, and a function
+that looks at a pair only through `Prod.rec`:
+
+```lean
+noncomputable def loopPair : Nat × Nat :=
+  Acc.rec (motive := fun _ _ => Nat × Nat)
+    (fun _ _ _ => (0, 0)) loopAcc    -- c ignores everything: (0, 0)
+
+noncomputable def prodConst (p : Nat × Nat) : Nat :=
   Prod.rec (motive := fun _ => Nat)
-    (fun _ _ => 1) p
+    (fun _ _ => 1) p                 -- 1, whatever p is
 
 -- the theorem: prodConst loopPair = 1
 ```
 
-(`noncomputable` is for Lean's compiler, which makes code for `#eval`: it
-cannot compile `Prod.rec` yet. The kernel ignores it.)
+`c` ignores its arguments, but the rule fires only once `loopAcc` is in
+whnf, as `Acc.intro x h`: so the whnf of `loopPair` needs the whnf of
+`loopAcc`.
 
-Computing `loopPair` first means computing its `Acc.rec`, which means
-computing `loopAcc`, forever. Eta needs none of it:
+<details><summary>How loopAcc is made, and why its whnf never ends</summary>
 
-![Eta before computing: loopPair is never computed](figures/eta-first.svg)
+This is a known construction, not something to spot: Coquand's paradox,
+from Abel and Coquand, *Failure of Normalization in Impredicative Type
+Theory with Proof-Irrelevant Propositional Equality* (2020). The Lean
+version is adapted from the arena's `corner-cases/eta-struct-major.lean`
+(ours: `tests/lean/EtaMajor.lean`). Below, each definition answers the
+need left by the one before.
 
-So when the major premise's type is a structure, iota uses eta at once
-and does not compute the major premise. The answer is the same either
+**The goal.** A proof of `Acc r 0`, with `r := fun _ _ : Nat => False`,
+whose whnf never ends.
+
+**The model: a loop without types.** In an untyped language, `Ω` does it:
+
+```
+δ := fun x => x x        -- apply x to itself
+Ω := δ δ
+  ⇒ δ δ                  (beta: x := δ)
+```
+
+`Ω` steps to itself, forever. Typed Lean forbids `x x`: `x` would need a
+type `T` and the type `T → T` at once. The steps below get around that,
+one need at a time:
+
+| step | need | answer |
+|---|---|---|
+| 1 | a type whose members act as functions on it | `True'` |
+| 2 | "apply `z` to itself", typed | `delta` |
+| 3 | a `z` for which that loops | `omega`, by `propext` and `cast` |
+| 4 | the loop | `Omega := delta omega` |
+| 5 | make it a proof of `Acc r 0` | `loopAcc` |
+
+**1. A type whose members act as functions on it: `True'`.**
+
+```lean
+def True' : Prop := ∀ A : Prop, A → A
+```
+
+A proof `z : True'` takes a proposition `A` and a proof of `A`, and gives
+back a proof of `A`. The honest one is `fun _ a => a`. `True'` is itself
+a `Prop`, so `A` may be built from `True'`: `z (True' → True')` takes a
+function on `True'` and gives back a function on `True'`. (In `Type`
+this fails: `∀ A : Type, A → A` lives in `Type 1`, so `A` cannot be it.)
+
+**2. "Apply `z` to itself": `delta`.**
+
+```lean
+def delta : True' → True' :=
+  fun z => z (True' → True') id z
+```
+
+Read `z (True' → True') id z` from the left: ask `z` for a function on
+`True'`, offering `id` as the honest answer, then apply that function to
+`z`. For the honest `z`, the answer is `id`, and `delta z ⇒ id z ⇒ z`:
+no loop. A `z` that answers `delta` instead would give `delta z` again.
+
+**3. A `z` that answers `delta`: `omega`.** `omega` must be a `True'`:
+for every `A` and `a : A`, it returns a proof of `A`. It should return
+`delta`, a proof of `True' → True'`, but that is a proof of `A` only if
+`A = (True' → True')`. In `Prop`, that holds whenever `A` has a proof,
+and `a` is one. Two tools make this a term.
+
+`propext`, one of Lean's three axioms: propositions that imply each
+other are equal.
+
+```lean
+axiom propext {a b : Prop} : (a ↔ b) → a = b
+```
+
+Def eq cannot see this: `(1 = 1) = True := rfl` fails, and `propext`
+proves it. Two propositions that both have a proof imply each other
+(each one's proof answers the other), so they are equal:
+
+```lean
+theorem tautext {A B : Prop} (a : A) (b : B) : A = B :=
+  propext ⟨fun _ => b, fun _ => a⟩
+```
+
+`cast`, from Lean's library: an equation between types turns a value of
+one into a value of the other. It is `Eq.rec`, written `h ▸ x`.
+
+```lean
+def cast {α β : Sort u} (h : α = β) (x : α) : β := h ▸ x
+```
+
+Together:
+
+```lean
+def omega : True' := fun A a => cast (tautext id a) delta
+```
+
+| term | type |
+|---|---|
+| `id` | `True' → True'` |
+| `a` | `A` |
+| `tautext id a` | `(True' → True') = A` |
+| `delta` | `True' → True'` |
+| `cast (tautext id a) delta` | `A` ✓ |
+
+**4. The loop: `Omega := delta omega`.** Its whnf:
+
+```
+delta omega
+⇒ omega (True' → True') id omega       (unfold delta, beta: z := omega)
+⇒ cast (tautext id id) delta omega     (unfold omega, beta:
+                                         A := True' → True', a := id)
+⇒ delta omega                          (cast, by K)
+```
+
+The last step: `cast h delta` is an `Eq.rec` on `h`, and here
+`h : (True' → True') = (True' → True')`, the same type on both sides.
+`Eq` is a K target (above), so iota takes `Eq.refl` for `h` without
+putting `h` in whnf (that whnf would stop at `propext`, an axiom), and
+the `cast` is gone. We are back at `delta omega`. Lean's `#reduce Omega`
+stops at its recursion limit.
+
+**5. A proof of `Acc r 0`: `loopAcc`.** `Omega` is a `True'`, so given
+`A := Acc r 0` and a real proof of it, it returns a proof of `Acc r 0`.
+A real proof: `0` is accessible because nothing is below it (`r y 0` is
+`False`, and `h.elim` turns `h : False` into anything).
+
+```lean
+def loopAcc : Acc (fun _ _ : Nat => False) 0 :=
+  Omega _ (Acc.intro 0 fun _ h => h.elim)
+```
+
+The whnf of `loopAcc` unfolds `Omega` first, which is step 4, and never
+reaches `Acc.intro`.
+
+Nothing ever computes a proof, except the kernel when a recursor takes
+one apart: here `Acc.rec`, building data in `loopPair`.
+
+</details>
+
+(`noncomputable` is for Lean's compiler, which makes code for `#eval`;
+the kernel ignores it.)
+
+The whnf of `loopPair` is the whnf of its `Acc.rec`, which needs the whnf
+of `loopAcc`: it never ends. Eta needs none of it:
+
+![Eta before whnf: loopPair is never put in whnf](figures/eta-first.svg)
+
+So when the major premise's type is a structure, iota uses eta at once,
+and does not put the major premise in whnf. The answer is the same either
 way, as eta is a rule of the theory (§8); what changes is whether the
 kernel finds it.
 
@@ -2071,26 +2318,29 @@ layer or, for arithmetic, all at once.
 *special cases › nested*
 
 Last, a type that holds itself inside another inductive type, like a
-tree whose children are a `List` of trees. The kernel knows mutual
-blocks only (§10), so it turns the nesting into one:
+tree whose children are a `List` of trees:
 
 ```lean
 inductive Tree
   | node : List Tree → Tree
 ```
 
-`Tree` occurs inside `List`, as its parameter. So the kernel copies
-`List` for `Tree`, with `α := Tree`, and checks the two as a block, with
-the usual checks:
+§10 and §11 check a block whose types appear in fields as themselves:
+`Tree`, or `Tree → Tree`. Here `Tree` appears inside `List`, a type
+outside the block, and none of those rules says whether that is safe,
+nor what `Tree.rec` should look like.
+
+### The idea: write List out by hand
+
+Copy `List`'s definition for `Tree`, putting `α := Tree`, under a new
+name `ListTree`. `Tree` and `ListTree` then form an ordinary mutual
+block, and §10 and §11 apply to it:
 
 ![A nested inductive type, copied into a mutual block](figures/nested.svg)
 
-The official kernel names the copy (`_nested.List_1`) and renames it
-back once the block is checked. cxxlean gives the copy no name: the
-expression `List Tree` itself is the block's member, so there is nothing
-to rename, and no name that a forged declaration could take. Either way
-the recursors come out as Lean prints them, with two motives, the second
-for `List Tree`:
+The copy only explains the check: the user wrote `List Tree`, and the
+recursors must say `List Tree` too. Lean prints them with two motives, the
+second for `List Tree`:
 
 ```
 @Tree.rec   : {motive_1 : Tree → Sort u}
@@ -2103,35 +2353,141 @@ for `List Tree`:
 @Tree.rec_1 : … the same … → (t : List Tree) → motive_2 t
 ```
 
-A copy can contain more nesting: `List (Option T)` gives a copy of `List`
-whose `cons` holds an `Option T`, which is copied in turn. Each `I args`
-is copied only once, or the scan would never end.
+### A member with no name
+
+So the kernel needs the block's second member without its name
+`ListTree`. cxxlean keeps the block's members in a table, each as a head
+constant and its parameters (`Member` in `src/inductive.cpp`):
+
+| member | head | parameters | constructors |
+|---|---|---|---|
+| 1 | `Tree` | (none) | `Tree.node` |
+| 2 | `List` | `Tree` | `List.nil`, `List.cons`, at `α := Tree` |
+
+A field's type is a member of the block when its head and parameters
+match a row (`is_valid_ind_app`). The field of `Tree.node` is
+`List Tree`: head `List`, parameter `Tree`, so row 2. The checks run as
+on `ListTree`, but every place reads `List Tree`, and `Tree.rec` comes
+out with `motive_2 : List Tree → Sort u` directly.
+
+The official kernel does give the copy a name, `_nested.List_1`. It
+adds that declaration while the block is checked, writes `_nested.List_1`
+for `List Tree` in `Tree.node`, and renames it back in the recursors
+afterwards. The name shows in its error messages (below).
+
+<details><summary>Why a temporary name is a risk</summary>
+
+The export contains the recursors' rules as Lean made them, and the
+kernel compares them with its own. In the arena's test
+`bad/bugs/nested-name-capture`, a rule of the nested type `Shadow` calls
+`_nested.Cov_1.rec`, the temporary recursor: while the block is checked,
+that is the right recursor, and the rule passes. Then the block is
+admitted, the temporary names are gone, and a later declaration of the
+file takes the name `_nested.Cov_1.rec`. The admitted rule now calls
+that declaration, and the file proves `False`. The official kernel
+rejects the file; four other checkers accepted it. cxxlean makes no
+temporary names, so a rule can only call names that stay.
+
+</details>
+
+### Finding every copy
+
+The kernel scans the constructors of the block for a type `I Ds`, where
+`I` is an inductive type outside the block and its parameters `Ds`
+mention the block, and adds a copy for each. The copies' constructors are
+scanned too, so one nesting can lead to another:
+
+```lean
+inductive T3
+  | node : List (Option T3) → T3
+```
+
+- `T3.node` holds `List (Option T3)`: copy `List` with
+  `α := Option T3`.
+- That copy's `cons` holds an `Option T3`: copy `Option` with
+  `α := T3`.
+- Its `cons` also holds `List (Option T3)`, already a member: no new
+  copy. (Copying it again would never end.)
+
+`T3.rec` has three motives: `T3`, `List (Option T3)`, `Option T3`.
 
 ### Legal by copying
 
-The copy, checked as usual, mostly decides whether a nesting is legal:
+The rule: **a nested type is legal when its copy is a legal mutual
+block.** To judge one, write the copy by hand and apply §10.
+
+**Positivity.** `Wrap` holds a function to `False`:
 
 ```lean
-inductive Wrap (α : Type) | mk : (α → False) → Wrap α
-inductive C | node : Wrap C → C
--- Wrap's copy for C is Bad of §10: positivity rejects it
-
-inductive F : Type → Type | mk : F Nat
-inductive A | node : F A → A
--- A in F's index, not a parameter: no copy, positivity rejects it
+inductive Wrap (α : Type) : Type
+  | mk : (α → False) → Wrap α
+inductive C : Type
+  | node : Wrap C → C
 ```
 
-One condition has to be checked while copying: a copy that breaks it
-cannot be made at all.
+The copy, by hand:
 
 ```lean
-inductive B | node : (n : Nat) → List (Fin n → B) → B
--- (kernel) invalid nested inductive datatype 'List', nested
--- inductive datatypes parameters cannot contain local variables.
+mutual
+inductive C : Type     | node : WrapC → C
+inductive WrapC : Type | mk : (C → False) → WrapC
+end
 ```
 
-`List`'s parameter mentions the field `n`, and a copy standing on its own
-has no `n`.
+`C` is left of an arrow in `WrapC.mk`'s field: this is `Bad` of §10.
+Lean (its message names the official kernel's copy):
+
+```
+(kernel) arg #1 of '_nested.Wrap_1.mk' has a non positive
+occurrence of the datatypes being declared
+```
+
+(Without `: Type` on `Wrap`, Lean puts `Wrap` in `Prop`, as its field
+is a proof. The copy then fails another rule of §10, before positivity:
+`(kernel) mutually inductive types must live in the same universe`.)
+
+**Only parameters are copied.** `F`'s argument is an index:
+
+```lean
+inductive F : Type → Type
+  | mk : F Nat
+inductive A : Type
+  | node : F A → A
+```
+
+A copy fills in a parameter (`α := Tree` above), which is the same in
+every constructor. An index differs between constructors (`mk` gives
+`F Nat`), so there is no copy of `F` for `A`. The field `F A` then holds
+`A` as an argument of a type outside the block, not at the far right,
+and positivity (§10) rejects it:
+
+```
+(kernel) arg #1 of 'A.node' contains a non valid occurrence of
+the datatypes being declared
+```
+
+**The copy must stand alone.** Here `List`'s parameter mentions a field:
+
+```lean
+inductive B : Type
+  | node : (n : Nat) → List (Fin n → B) → B
+```
+
+By hand, the copy would be
+
+```lean
+inductive ListFinB
+  | nil  : ListFinB
+  | cons : (Fin n → B) → ListFinB → ListFinB
+```
+
+and `n` is not bound there: it was a field of `B.node`. The copy cannot
+be written, so this is the one condition checked while copying:
+
+```
+(kernel) invalid nested inductive datatype 'List', nested inductive
+datatypes parameters cannot contain local variables.
+```
 
 ## Where this leaves us
 

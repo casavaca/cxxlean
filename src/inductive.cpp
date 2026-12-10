@@ -308,7 +308,7 @@
 // copied once, else the scan would never end. Then the copies go through
 // the usual checks, which settle most of what makes a nesting legal:
 //
-//   inductive Wrap (α : Type) | mk : (α → False) → Wrap α
+//   inductive Wrap (α : Type) : Type | mk : (α → False) → Wrap α
 //   inductive C | node : Wrap C → C        Wrap's copy is Bad of section 5:
 //                                          positivity rejects it
 //

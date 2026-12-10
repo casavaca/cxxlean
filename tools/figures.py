@@ -1561,16 +1561,16 @@ def fig_literal():
 # --- section 15 ---------------------------------------------------------------
 def fig_nested():
     s = Svg(470, 420, "Nested inductive types",
-            "Tree's constructor takes a List Tree. The kernel copies List for Tree, "
-            "checks Tree and the copy as a mutual block, and renames the copy back "
-            "to List Tree.")
+            "Tree's constructor takes a List Tree. Write List out for Tree by hand, "
+            "as ListTree: Tree and ListTree form a mutual block, checked as usual. "
+            "ListTree stands for List Tree, and the recursors say List Tree.")
     s.text(16, 20, "inductive Tree | node : List Tree → Tree", 13, weight="bold")
     s.text(16, 38, "Tree inside another inductive type, as List's parameter", 11.5, "muted")
     y = 54
     s.arrow([(40, y), (40, y + 40)])
     s.badge(26, y + 20, 1)
-    s.text(52, y + 16, "copy List, with α := Tree", 12)
-    s.text(52, y + 32, "(only once for each I args)", 12, "muted")
+    s.text(52, y + 16, "write List out for Tree, with α := Tree,", 12)
+    s.text(52, y + 32, "under a new name, ListTree", 12, "muted")
     y += 52
     s.add(f'<rect x="16" y="{y}" width="438" height="112" rx="6" class="pi"/>')
     s.text(28, y + 22, "mutual", 12.5, "muted")
@@ -1594,11 +1594,11 @@ def fig_nested():
     y += 52
     s.arrow([(40, y), (40, y + 40)])
     s.badge(26, y + 20, 3)
-    s.text(52, y + 16, "rename the copy back: ListTree ⇒ List Tree,", 12)
-    s.text(52, y + 32, "ListTree.cons ⇒ List.cons at Tree", 12, "muted")
+    s.text(52, y + 16, "ListTree stands for List Tree:", 12)
+    s.text(52, y + 32, "the recursors say List Tree", 12, "muted")
     y += 52
-    r = s.chip(16 + 150, y, ["Tree.rec, Tree.rec_1: two motives"], 13, "res", w=300)
-    s.text(16, r[3] + 22, "The second motive is for List Tree.", 12, "muted")
+    r = s.chip(16 + 170, y, ["motive_2 : List Tree → Sort u"], 13, "res", w=340)
+    s.text(16, r[3] + 22, "Tree.rec and Tree.rec_1: one motive per member.", 12, "muted")
     s.h = r[3] + 34
     s.save("nested.svg")
 
@@ -2247,6 +2247,83 @@ def fig_params_heq():
     s.save("params-heq.svg")
 
 
+def fig_mutual_rec():
+    s = Svg(470, 640, "How a mutual block's recursors are built",
+            "Each type of the block has a colour: A orange, B purple, C green. One "
+            "motive per type. One case per constructor of every type: its fields, "
+            "an IH for each field whose type is in the block, in that field's "
+            "colour, and a result in the constructor's own colour. The recursors "
+            "differ only in their last line.")
+    col = {"A": "head", "B": "bindB", "C": "res", "-": "chip"}
+    tcol = {"A": "t-orange", "B": "t-purple", "C": "t-green"}
+    s.text(16, 20, "One colour per type of the block", 13, weight="bold")
+    # the block
+    y = 34
+    x = 16
+    for t, ctors in [("A", "a0, a1"), ("B", "b"), ("C", "c, leaf")]:
+        r = s.chip(x + 70, y, [f"{t}: {ctors}"], 12, col[t], w=140)
+        x += 150
+    # parameters, then motives
+    y = 80
+    s.badge(26, y + 12, 1)
+    s.text(42, y + 16, "the parameters, once", 12, "muted")
+    s.chip(262, y, ["{α : Type}"], 12, "chip", w=100)
+    y += 40
+    s.badge(26, y + 12, 2)
+    s.text(42, y + 16, "one motive per type", 12, "muted")
+    x = 200
+    for t, m in [("A", "motive₁"), ("B", "motive₂"), ("C", "motive₃")]:
+        s.chip(x + 40, y, [m], 12, col[t], w=80)
+        x += 88
+    # cases
+    y = 174
+    s.badge(26, y + 4, 3)
+    s.text(42, y + 8, "one case per constructor, of every type", 12, "muted")
+    y += 24
+    cx = {"name": 36, "fields": 128, "ih": 262, "res": 398}
+    s.text(cx["fields"], y + 6, "fields", 11.5, "muted", "middle")
+    s.text(cx["ih"], y + 6, "IHs", 11.5, "muted", "middle")
+    s.text(cx["res"], y + 6, "result", 11.5, "muted", "middle")
+    y += 16
+    rows = [("a0", "A", [], [], "motive₁ a0"),
+            ("a1", "A", [("x : α", "-"), ("y : B", "B")], [("motive₂ y", "B")], "motive₁ (a1 x y)"),
+            ("b", "B", [("x : A", "A"), ("y : C", "C")], [("motive₁ x", "A"), ("motive₃ y", "C")], "motive₂ (b x y)"),
+            ("c", "C", [("f : Nat → C", "C")], [("∀ i, motive₃ (f i)", "C")], "motive₃ (c f)"),
+            ("leaf", "C", [], [], "motive₃ leaf")]
+    for name, own, fields, ihs, res in rows:
+        n = max(1, len(fields), len(ihs))
+        h = n * 30
+        s.text(cx["name"], y + h / 2 + 4, name, 12.5, tcol[own], "middle", weight="bold")
+        for i, (f, c) in enumerate(fields):
+            s.chip(cx["fields"], y + i * 30, [f], 11, col[c], w=112)
+        if not fields:
+            s.text(cx["fields"], y + h / 2 + 4, "none", 11.5, "t-grey", "middle")
+        for i, (ih, c) in enumerate(ihs):
+            s.chip(cx["ih"], y + i * 30, [ih], 11, col[c], w=136)
+        if not ihs:
+            s.text(cx["ih"], y + h / 2 + 4, "none", 11.5, "t-grey", "middle")
+        s.chip(cx["res"], y + (h - 26) / 2, [res], 11, col[own], w=124)
+        y += h + 12
+        s.add(f'<line x1="16" y1="{y - 6}" x2="454" y2="{y - 6}" class="rule"/>')
+    s.text(16, y + 10, "an IH takes the colour of its field's type; a result, the", 11.5, "muted")
+    s.text(16, y + 25, "colour of the constructor's own type; α is not in the block", 11.5, "muted")
+    s.text(16, y + 40, "(grey): no IH", 11.5, "muted")
+    # endings
+    y += 62
+    s.badge(26, y + 4, 4)
+    s.text(42, y + 8, "to 6: only the end differs, the major premise", 12, "muted")
+    y += 22
+    x = 16
+    for t, r, m in [("A", "A.rec", "t : A ⇒ motive₁ t"), ("B", "B.rec", "t : B ⇒ motive₂ t"),
+                    ("C", "C.rec", "t : C ⇒ motive₃ t")]:
+        s.text(x + 70, y + 10, r, 12, tcol[t], "middle", weight="bold")
+        s.chip(x + 70, y + 18, [m], 11, col[t], w=140)
+        x += 150
+    s.text(16, y + 74, "The indices are left out, to fit.", 11, "muted")
+    s.h = y + 86
+    s.save("mutual-rec.svg")
+
+
 fig_infer()
 fig_infer_only()
 fig_defeq()
@@ -2295,3 +2372,4 @@ fig_params_check()
 fig_params_examples()
 fig_params_harder()
 fig_params_heq()
+fig_mutual_rec()
