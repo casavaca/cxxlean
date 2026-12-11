@@ -7,9 +7,19 @@
 
 namespace cxxlean {
 
+// A Nat literal's hash: its limbs, as GMP keeps them. Equal numbers have
+// equal limbs, so equal literals hash alike.
+static uint64_t nat_hash(const mpz_class& v) {
+  const mp_limb_t* limbs = mpz_limbs_read(v.get_mpz_t());
+  const size_t n = mpz_size(v.get_mpz_t());
+  uint64_t h = mix(0, n);
+  for (size_t i = 0; i < n; ++i) h = mix(h, limbs[i]);
+  return h;
+}
+
 // Hash-consing (intern.hpp): a node with the content of one made earlier in
 // this declaration is that node. The fields a node keeps in Export::extra,
-// and a NatLit's digits, count by what they hold, not by where.
+// and a NatLit's value, count by what they hold, not by where.
 uint64_t Exprs::node_hash(const ExprNode& n) const {
   const uint64_t tag = static_cast<uint64_t>(n.kind) | static_cast<uint64_t>(n.bi) << 8;
   const auto& x = ex_.extra;
@@ -21,7 +31,7 @@ uint64_t Exprs::node_hash(const ExprNode& n) const {
     }
     case ExprKind::Let:
     case ExprKind::Proj: return hash3(n.a, (uint64_t{x[n.b]} << 32) | x[n.b + 1], tag);
-    case ExprKind::NatLit: return mix(tag, std::hash<std::string>{}(ex_.nat_lits[n.a]));
+    case ExprKind::NatLit: return mix(tag, nat_hash(ex_.nat_lits[n.a]));
     default:  // most nodes, App above all: both fields in one go
       return hash3((uint64_t{n.a} << 32) | n.b, 0, tag);
   }
@@ -57,11 +67,11 @@ Idx Exprs::push(const ExprNode& n) {
 
 Idx Exprs::bvar(uint32_t i) { return push({.kind = ExprKind::BVar, .a = i}); }
 Idx Exprs::fvar(Idx id) { return push({.kind = ExprKind::FVar, .a = id}); }
-Idx Exprs::nat_lit(const std::string& digits) {
+Idx Exprs::nat_lit(const mpz_class& v) {
   const size_t before = ex_.exprs.size();
-  ex_.nat_lits.push_back(digits);
+  ex_.nat_lits.push_back(v);
   const Idx r = push({.kind = ExprKind::NatLit, .a = static_cast<Idx>(ex_.nat_lits.size() - 1)});
-  if (ex_.exprs.size() == before) ex_.nat_lits.pop_back();  // an earlier node: its digits suffice
+  if (ex_.exprs.size() == before) ex_.nat_lits.pop_back();  // an earlier node: its value suffices
   return r;
 }
 Idx Exprs::sort(Idx level) { return push({.kind = ExprKind::Sort, .a = level}); }
@@ -403,7 +413,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
   std::vector<ExprNode> kept;
   std::vector<Idx> kept_from;  // the test build: where each kept node was
   std::vector<Idx> kept_extra;
-  std::vector<std::string> kept_digits;
+  std::vector<mpz_class> kept_lits;
   kept.reserve(count);
   const auto& x = ex_.extra;
   for (Idx e = base; e < end; ++e) {
@@ -428,8 +438,8 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
         n.b = at;
         break;
       case ExprKind::NatLit:
-        kept_digits.push_back(ex_.nat_lits[n.a]);
-        n.a = static_cast<Idx>(kept_digits.size() - 1);
+        kept_lits.push_back(ex_.nat_lits[n.a]);
+        n.a = static_cast<Idx>(kept_lits.size() - 1);
         break;
       case ExprKind::App:
       case ExprKind::Lam:
@@ -465,7 +475,7 @@ bool Exprs::compact(const Mark& m, const std::vector<Idx*>& roots, Relocation& m
       ex_.extra.insert(ex_.extra.end(), kept_extra.begin() + n.b, kept_extra.begin() + n.b + len);
       n.b = first;
     } else if (n.kind == ExprKind::NatLit) {
-      ex_.nat_lits.push_back(std::move(kept_digits[n.a]));
+      ex_.nat_lits.push_back(std::move(kept_lits[n.a]));
       n.a = static_cast<Idx>(ex_.nat_lits.size() - 1);
     }
     const Idx at = push(n);
@@ -520,7 +530,7 @@ uint32_t Exprs::struct_hash(Idx e) {
       h = mix(mix(mix(h, struct_hash(let_type(e))), struct_hash(let_value(e))), struct_hash(let_body(e)));
       break;
     case ExprKind::Proj: h = mix(mix(mix(h, std::to_underlying(proj_sname(e))), proj_idx(e)), struct_hash(proj_expr(e))); break;
-    case ExprKind::NatLit: h = mix(h, std::hash<std::string>{}(ex_.nat_lits[n.a])); break;
+    case ExprKind::NatLit: h = mix(h, nat_hash(ex_.nat_lits[n.a])); break;
     case ExprKind::StrLit: h = mix(h, std::hash<std::string>{}(ex_.strings[n.a])); break;
     case ExprKind::MData: h = struct_hash(n.a); break;
   }

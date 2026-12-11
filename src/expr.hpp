@@ -113,11 +113,11 @@ class Exprs {
     if (n.kind != ExprKind::StrLit) throw std::logic_error("str_value of a term that is not a StrLit");
     return ex_.strings[n.a];
   }
-  // The digits of a NatLit. A copy: making a literal grows `nat_lits`, which
-  // would leave a reference into it dangling.
-  std::string nat_digits(Idx e) const {
+  // The value of a NatLit. Making a literal grows `nat_lits`, which may move
+  // its elements: read the value, or copy it, before making one.
+  const mpz_class& nat_value(Idx e) const {
     const ExprNode& n = ex_.exprs[e];
-    if (n.kind != ExprKind::NatLit) throw std::logic_error("nat_digits of a term that is not a NatLit");
+    if (n.kind != ExprKind::NatLit) throw std::logic_error("nat_value of a term that is not a NatLit");
     return ex_.nat_lits[n.a];
   }
 
@@ -154,7 +154,7 @@ class Exprs {
   Idx binder(ExprKind kind, Idx type, Idx body, BinderInfo bi);  // Lam or Pi
   Idx proj(NameIdx sname, uint32_t idx, Idx e);
   Idx let(Idx type, Idx value, Idx body);
-  Idx nat_lit(const std::string& digits);  // a Nat literal, in decimal
+  Idx nat_lit(const mpz_class& v);  // a Nat literal
 
   // --- the local context ---------------------------------------------------
   // Adds a variable and returns the FVar node that refers to it.

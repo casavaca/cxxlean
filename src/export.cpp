@@ -281,7 +281,7 @@ class Reader {
         if (c < '0' || c > '9') reject("natVal is not a decimal string");
       node.kind = ExprKind::NatLit;
       node.a = static_cast<Idx>(ex_.nat_lits.size());
-      ex_.nat_lits.emplace_back(*s);
+      ex_.nat_lits.emplace_back(std::string(*s), 10);
     } else if (Ref r = root.get("strVal")) {
       auto s = r.as_str();
       if (!s) reject("strVal is not a string");

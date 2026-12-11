@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <gmpxx.h>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -210,8 +211,12 @@ struct InductBlock {
 struct Export {
   std::string lean_version;  // from the meta line, e.g. "4.34.1"
 
-  std::vector<std::string> strings;   // name components and string literals
-  std::vector<std::string> nat_lits;  // decimal digits of Nat literals
+  std::vector<std::string> strings;  // name components and string literals
+  // The values of Nat literals. The file writes them in decimal; they are
+  // read once into GMP numbers, and arithmetic (literal.cpp) runs on those:
+  // converting back and forth costs far more than the arithmetic itself
+  // (design.md).
+  std::vector<mpz_class> nat_lits;
 
   std::vector<NameNode> names;    // id 0 is anonymous
   NodeTable<LevelNode> levels;  // indexed by export id; id 0 is zero

@@ -78,7 +78,7 @@ TypeChecker::LBool TypeChecker::quick_is_def_eq(Idx t, Idx s) {
     case ExprKind::Pi: return lbool(is_def_eq_binding(t, s));
     case ExprKind::Sort: return lbool(lv_.is_equivalent(x_.sort_level(t), x_.sort_level(s)));
     case ExprKind::MData: return lbool(is_def_eq(x_.mdata_expr(t), x_.mdata_expr(s)));
-    case ExprKind::NatLit: return lbool(x_.nat_digits(t) == x_.nat_digits(s));
+    case ExprKind::NatLit: return lbool(x_.nat_value(t) == x_.nat_value(s));
     case ExprKind::StrLit: return lbool(x_.str_value(t) == x_.str_value(s));
     case ExprKind::Const:
       if (x_.const_name(t) == x_.const_name(s) && is_def_eq_levels(t, s)) return LBool::True;

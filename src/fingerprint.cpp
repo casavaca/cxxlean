@@ -125,7 +125,9 @@ Hash TypeChecker::expr_fp(Idx e, uint32_t block) {
       h.tag("let").hash(expr_fp(x_.let_type(e), block)).hash(expr_fp(x_.let_value(e), block));
       h.hash(expr_fp(x_.let_body(e), block));
       break;
-    case ExprKind::NatLit: h.tag("natlit").str(x_.nat_digits(e)); break;
+    // In decimal, as when the literals were digits: the fingerprints in
+    // nat_fingerprints.inc were taken that way, and the numbers here are small.
+    case ExprKind::NatLit: h.tag("natlit").str(x_.nat_value(e).get_str()); break;
     case ExprKind::StrLit: h.tag("strlit").str(x_.str_value(e)); break;
     case ExprKind::Proj:
       h.tag("proj");

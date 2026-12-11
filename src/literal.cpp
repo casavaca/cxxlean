@@ -164,9 +164,10 @@ void TypeChecker::count_lit_step() {
 Idx TypeChecker::nat_lit_to_constructor(Idx e) {
   check_nat_type();
   count_lit_step();
-  const mpz_class v(x_.nat_digits(e));
+  const mpz_class& v = x_.nat_value(e);
   if (v == 0) return x_.constant(lit_.zero, {});
-  return x_.app(x_.constant(lit_.succ, {}), x_.nat_lit(mpz_class(v - 1).get_str()));
+  const mpz_class pred = v - 1;  // before nat_lit grows the table, moving v
+  return x_.app(x_.constant(lit_.succ, {}), x_.nat_lit(pred));
 }
 
 // "abc" is String.ofList [Char.ofNat 97, Char.ofNat 98, Char.ofNat 99], the
@@ -188,22 +189,23 @@ Idx TypeChecker::string_lit_to_constructor(Idx e) {
   const Idx cons = x_.app(x_.constant(lit_.cons, {Levels::zero()}), Char);
   const Idx of_nat = x_.constant(lit_.of_nat, {});
   for (size_t i = cps.size(); i-- > 0;)
-    r = x_.mk_app(cons, {x_.app(of_nat, x_.nat_lit(std::to_string(cps[i]))), r});
+    r = x_.mk_app(cons, {x_.app(of_nat, x_.nat_lit(mpz_class(cps[i]))), r});
   return x_.app(x_.constant(lit_.of_list, {}), r);
 }
 
 // 0, or Nat.zero.
 bool TypeChecker::is_nat_zero(Idx t) {
-  if (x_.kind(t) == ExprKind::NatLit) return x_.nat_digits(t) == "0";
+  if (x_.kind(t) == ExprKind::NatLit) return x_.nat_value(t) == 0;
   return x_.kind(t) == ExprKind::Const && x_.const_name(t) == lit_consts().zero;
 }
 
 // For n + 1 written as a literal or as Nat.succ n: n. kNone otherwise.
 Idx TypeChecker::is_nat_succ(Idx t) {
   if (x_.kind(t) == ExprKind::NatLit) {
-    if (x_.nat_digits(t) == "0") return kNone;
+    if (x_.nat_value(t) == 0) return kNone;
     count_lit_step();
-    return x_.nat_lit(mpz_class(mpz_class(x_.nat_digits(t)) - 1).get_str());
+    const mpz_class pred = x_.nat_value(t) - 1;  // before nat_lit grows the table
+    return x_.nat_lit(pred);
   }
   if (x_.kind(t) == ExprKind::App && x_.kind(x_.app_fn(t)) == ExprKind::Const &&
       x_.const_name(x_.app_fn(t)) == lit_consts().succ)
@@ -255,7 +257,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
   // A literal, or Nat.zero: its value.
   auto value = [&](Idx t, mpz_class& v) {
     if (x_.kind(t) == ExprKind::NatLit) {
-      v = mpz_class(x_.nat_digits(t));
+      v = x_.nat_value(t);
       return true;
     }
     v = 0;
@@ -266,7 +268,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
     mpz_class v;
     if (!value(whnf(x_.app_arg(e)), v)) return kNone;
     check_nat_type();
-    return x_.nat_lit(mpz_class(v + 1).get_str());
+    return x_.nat_lit(v + 1);
   }
 
   if (x_.kind(f) != ExprKind::App) return kNone;
@@ -319,7 +321,7 @@ Idx TypeChecker::reduce_nat(Idx e) {
       break;
     case GmpOp::Count: std::unreachable();
   }
-  return x_.nat_lit(r.get_str());
+  return x_.nat_lit(r);
 }
 
 }  // namespace cxxlean

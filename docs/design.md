@@ -401,6 +401,47 @@ same ones, in the same order.
 
 (Billions of cycles, as in §13.)
 
+## 18. Nat literals as numbers, not digits
+
+A Nat literal arrives in the file as decimal digits, and `nat_lits` kept
+it that way. Every operation on literals then paid for the encoding
+twice over: `set_str` for each argument, `get_str` for the result. On
+small numbers that costs nothing; on the arena's gf3-matrix-product it
+was everything. That test multiplies 781x781 matrices over GF(3),
+bit-sliced into Nat literals of 609961 bits; checking it took 494 s and
+7.8 GiB, against the official kernel's 3.1 s and 3.7 GiB. Almost all of
+our time was inside GMP, and almost none of it was the test's own
+arithmetic.
+
+For one number of that size, measured here:
+
+| | decimal | hex | raw bytes | a GMP number |
+|---|---|---|---|---|
+| one literal takes | 183617 B | 152491 B | 76246 B | 76248 B |
+| one operation | 11.9 ms | 0.61 ms | 0.33 ms | 0.010 ms |
+
+An operation reads two arguments and writes one result; the xor between
+them takes 0.003 ms. Decimal is the slow one because ten is not a power
+of two: GMP converts by repeated division, which is where the profile's
+`mul_basecase` and `sbpi1_div_qr` time went, not in the test's
+multiplications. A power-of-two base is a regrouping of bits and is
+linear; keeping the number as GMP already keeps it needs no conversion
+at all.
+
+Claude found the cause and proposed the raw bytes; I asked whether hex
+would do, which is how that column came to be measured. It would have
+fixed most of it, but the last column converts nothing, takes the least
+room and is no harder to write, so `nat_lits` now holds `mpz_class`.
+The file is still decimal, read once into a number. Hash-consing hashes
+the limbs and compares with `mpz_cmp`. Fingerprints (§3) are still taken
+on the decimal form, so `nat_fingerprints.inc` stays valid; the literals
+in those definitions are 0 and 1.
+
+| | before | after | official kernel |
+|---|---|---|---|
+| gf3-matrix-product | 494 s, 7.8 GiB | 4.2 s, 3.3 GiB | 3.1 s, 3.7 GiB |
+| Init | 12.6 s, 186 MB | 12.5 s, 186 MB | |
+
 ## Tried, or considered, and not kept
 
 * The hash-consing index at 3/4 full instead of 1/2: app-lam 0.5 GB
